@@ -40,6 +40,19 @@
   th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; font-size:12px; }
   th { background:#f8fafc; color:var(--muted); }
   .search { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:10px; font-size:13px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
+  .chip { white-space:nowrap; border:1px solid var(--line); background:#fff; padding:4px 10px; border-radius:99px; font-size:12px; color:var(--muted); cursor:pointer; }
+  .chip.active { background:#1e3a8a; color:#fff; border-color:#1e3a8a; }
+  .badge { display:inline-block; font-size:11px; padding:2px 6px; border-radius:5px; margin-right:4px; margin-bottom:3px; font-weight:600; }
+  .b-red { background:#fef2f2; color:#dc2626; }
+  .b-amber { background:#fffbeb; color:#d97706; }
+  .b-blue { background:#eff6ff; color:#1d4ed8; }
+  .b-green { background:#f0fdf4; color:#16a34a; }
+  .copy-btn { background:var(--brand); color:#fff; border:none; border-radius:6px; padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer; }
+  .pre-msg { white-space:pre-wrap; background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:10px; font-size:12px; line-height:1.5; color:#334155; margin-top:8px; }
+  .bar-row { display:flex; align-items:center; gap:8px; font-size:11px; margin-bottom:5px; }
+  .bar-bg { flex:1; height:10px; background:#e2e8f0; border-radius:99px; overflow:hidden; }
+  .bar-fill { height:100%; background:linear-gradient(90deg,#2563eb,#1d4ed8); border-radius:99px; }
 </style>
 </head>
 <body>
@@ -72,22 +85,47 @@
     </div>
     <div class="tabs">
       <button class="tab active" onclick="sw('proj',this)">📋 日常项目</button>
+      <button class="tab" onclick="sw('store',this)">🏪 门店下钻</button>
+      <button class="tab" onclick="sw('psi',this)">📦 进销存预警</button>
       <button class="tab" onclick="sw('perf',this)">📈 12月绩效</button>
-      <button class="tab" onclick="sw('psi',this)">📦 进销存三账</button>
+      <button class="tab" onclick="sw('msg',this)">💬 一键发群</button>
     </div>
     <div id="p-proj" class="panel active">
       <input class="search" id="qBox" placeholder="搜索项目名称、结论或文件名..." oninput="renderProj()">
       <div id="projList"></div>
     </div>
+    <div id="p-store" class="panel">
+      <input class="search" id="stBox" placeholder="搜索门店名称、编码或业务员（如 星存强）..." oninput="renderStores()">
+      <div class="chips" id="stChips">
+        <button class="chip active" onclick="setStTag('全部',this)">全部</button>
+        <button class="chip" onclick="setStTag('陈列未签',this)">陈列未签</button>
+        <button class="chip" onclick="setStTag('日配欠缺',this)">日配欠缺</button>
+        <button class="chip" onclick="setStTag('三项不合格',this)">三项不合格</button>
+        <button class="chip" onclick="setStTag('必铺欠缺',this)">必铺欠缺</button>
+        <button class="chip" onclick="setStTag('堡垒店待审',this)">堡垒店待审</button>
+      </div>
+      <div id="storeList"></div>
+    </div>
+    <div id="p-psi" class="panel">
+      <div class="tbl-wrap"><table><thead><tr><th>模块</th><th>最新基线</th><th>状态</th></tr></thead><tbody id="psiTbl"></tbody></table></div>
+      <input class="search" id="skuBox" placeholder="搜索SKU品名或编码..." oninput="renderSkus()">
+      <div class="chips" id="skuChips">
+        <button class="chip active" onclick="setSkuFilter('全部',this)">全部SKU</button>
+        <button class="chip" onclick="setSkuFilter('急需补货',this)">急需补货(&lt;7天)</button>
+        <button class="chip" onclick="setSkuFilter('库存偏高',this)">库存偏高(&gt;30天)</button>
+        <button class="chip" onclick="setSkuFilter('效期预警',this)">效期预警(30天+)</button>
+      </div>
+      <div class="tbl-wrap"><table><thead><tr><th>SKU名称</th><th>在库(提)</th><th>近期下单</th><th>日均(估)</th><th>可销天数</th><th>状态</th></tr></thead><tbody id="topStk"></tbody></table></div>
+    </div>
     <div id="p-perf" class="panel">
       <div class="kpi-grid" id="perfKpis"></div>
+      <div class="card" id="perfTrendBox"></div>
       <div class="tbl-wrap"><table><thead><tr><th>状态</th><th>行数</th><th>剔税(万)</th><th>吨数</th><th>归属</th></tr></thead><tbody id="perfSt"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>促销品项</th><th>已发</th><th>在途</th><th>合计</th></tr></thead><tbody id="perfPr"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>品项名称</th><th>数量(提)</th><th>剔税(万)</th><th>吨数</th></tr></thead><tbody id="perfIt"></tbody></table></div>
     </div>
-    <div id="p-psi" class="panel">
-      <div class="tbl-wrap"><table><thead><tr><th>模块</th><th>最新基线</th><th>状态</th></tr></thead><tbody id="psiTbl"></tbody></table></div>
-      <div class="tbl-wrap"><table><thead><tr><th>商品码</th><th>舟谱在库商品(Top 20)</th><th>提数</th><th>吨数</th></tr></thead><tbody id="topStk"></tbody></table></div>
+    <div id="p-msg" class="panel">
+      <div id="msgList"></div>
     </div>
   </div>
 </div>
@@ -134,38 +172,136 @@ function sw(id, btn) {
   btn.classList.add('active');
 }
 
+let ST_TAG = '全部';
+let SKU_FILTER = '全部';
+
+function setStTag(tag, btn) {
+  ST_TAG = tag;
+  document.querySelectorAll('#stChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  renderStores();
+}
+
+function setSkuFilter(f, btn) {
+  SKU_FILTER = f;
+  document.querySelectorAll('#skuChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  renderSkus();
+}
+
+function copyMsg(idx, btn) {
+  const txt = (DATA.group_reports || [])[idx]?.text || '';
+  const done = () => {
+    const old = btn.textContent;
+    btn.textContent = '✅ 已复制';
+    setTimeout(() => btn.textContent = old, 1500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  } else {
+    fallbackCopy(txt, done);
+  }
+}
+
+function fallbackCopy(txt, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); cb(); } catch(e) { alert('复制失败，请长按文本复制'); }
+  document.body.removeChild(ta);
+}
+
 function renderAll() {
+  const ps = DATA.psi_snapshot || {};
+  const sp = DATA.sku_psi || {};
   document.getElementById('genSub').textContent = '更新：' + DATA.generated_at;
   const kpis = [
     { l:'12月看板达成', v:(DATA.perf&&DATA.perf.kanban)?`${DATA.perf.kanban.amt.toFixed(2)}万 (${DATA.perf.kanban.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
-    { l:'舟谱真实库存', v:'10,840 提', h:'成本 ￥386,149.67' },
-    { l:'舟谱当月销售', v:DATA.psi_snapshot.zhoupu_mtd_sales, h:'今日下单 '+DATA.psi_snapshot.zhoupu_today_order },
-    { l:'金典效期(30天内)', v:'97.16%', h:'方案②应出 0 提' },
-    { l:'陈列协议待签', v:'10 / 142 条', h:'2,962.00 元' },
-    { l:'伊利项目主线', v:DATA.stats.project_threads+' 条', h:'预警 '+DATA.stats.pending_alerts+' 项' }
+    { l:'舟谱真实库存', v:ps.zhoupu_real_ti || '-', h:'成本 ' + (ps.zhoupu_real_cost || '-') },
+    { l:'舟谱当月销售', v:ps.zhoupu_mtd_sales || '-', h:'今日下单 ' + (ps.zhoupu_today_order || '-') },
+    { l:'SKU周转预警', v:`缺${sp.urgent_count??0} / 高${sp.overstock_count??0}`, h:`效期30天+：${sp.expiry_risk_count??0}品` },
+    { l:'陈列协议待签', v:ps.agreement_1225 || '-', h:'异常门店共 ' + (DATA.stats?.drilldown_store_count ?? 0) + ' 家' },
+    { l:'伊利项目主线', v:(DATA.stats?.project_threads ?? 0)+' 条', h:'预警 '+(DATA.stats?.pending_alerts ?? 0)+' 项' }
   ];
   document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
   document.getElementById('alCnt').textContent = DATA.alerts.length;
   document.getElementById('alList').innerHTML = DATA.alerts.map(a=>`<div class="alert-item"><strong>[${a.level}] ${a.title}</strong><div style="color:#475569;margin-top:2px;">${a.detail}</div></div>`).join('');
   renderProj();
+  renderStores();
+  renderSkus();
+  renderMsgs();
 
   if (DATA.perf && DATA.perf.meta) {
-    const pm = DATA.perf.meta, pk = DATA.perf.kanban, pe = DATA.perf.eff;
+    const pm = DATA.perf.meta, pk = DATA.perf.kanban, pe = DATA.perf.eff, pt = DATA.perf_trend || {};
     document.getElementById('perfKpis').innerHTML = [
-      { l:'任务额', v:pm.task.toFixed(2)+'万', h:pm.task_ton.toFixed(2)+'吨' },
-      { l:'看板达成', v:pk.amt.toFixed(2)+'万', h:pk.rate.toFixed(2)+'% · 差'+pk.gap.toFixed(2)+'万' },
-      { l:'有效达成', v:pe.amt.toFixed(2)+'万', h:pe.rate.toFixed(2)+'% · 差'+pe.gap.toFixed(2)+'万' }
+      { l:'任务额', v:pm.task.toFixed(2)+'万', h:pm.task_ton.toFixed(2)+'吨 · 剩'+(pt.remaining_days??'-')+'天' },
+      { l:'看板达成', v:pk.amt.toFixed(2)+'万', h:pk.rate.toFixed(2)+'% · 日均需'+(pt.kanban_daily_needed??'-')+'万' },
+      { l:'有效达成', v:pe.amt.toFixed(2)+'万', h:pe.rate.toFixed(2)+'% · 日均需'+(pt.eff_daily_needed??'-')+'万' }
     ].map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+
+    const series = pt.daily_series || [];
+    const maxAmt = Math.max(1, ...series.map(s => s.amt));
+    document.getElementById('perfTrendBox').innerHTML = `<div style="font-weight:700;margin-bottom:8px;">📊 近期每日达成趋势（近 ${series.length} 天）</div>` +
+      (series.length ? series.map(s => `<div class="bar-row"><span style="width:42px;color:var(--muted)">${s.date}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, (s.amt/maxAmt)*100).toFixed(1)}%"></div></div><span style="width:58px;text-align:right;font-weight:600">${s.amt.toFixed(1)}万</span></div>`).join('') : '<div style="color:var(--muted);font-size:12px;">暂无日趋势明细</div>');
+
     document.getElementById('perfSt').innerHTML = (DATA.perf.status||[]).map(s=>`<tr><td>${s.status}</td><td>${s.rows}</td><td>${Number(s.amt||0).toFixed(2)}</td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_kanban?'看板':(s.in_eff?'有效':'剔除')}</td></tr>`).join('');
     document.getElementById('perfPr').innerHTML = (DATA.perf.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td>${p.total}</td></tr>`).join('');
     document.getElementById('perfIt').innerHTML = (DATA.perf.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc}</td><td>${i.qty}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
   }
   document.getElementById('psiTbl').innerHTML = [
-    ['舟谱真实库存', '10,840 提 (58品) · 成本 ￥386,149.67', '✅ 实时接入'],
-    ['云商DMS库存', '282 提 (73行)', '✅ 流水对照'],
-    ['金典12.24效期', DATA.psi_snapshot.dms_expiry_ratio, '✅ 已达标']
+    ['舟谱真实库存', `${ps.zhoupu_real_ti || '-'} · 成本 ${ps.zhoupu_real_cost || '-'}`, `✅ ${sp.latest_zp_date || '-'}`],
+    ['云商DMS库存', ps.dms_storage_ti || '-', `✅ ${sp.latest_dms_date || '-'}`],
+    ['金典效期比例', ps.dms_expiry_ratio || '-', '✅ 30天+监控'],
+    ['最近下单表', sp.latest_order_file || '-', '✅ 嘉钰口径']
   ].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
-  document.getElementById('topStk').innerHTML = (DATA.zhoupu_top_stock||[]).map(r=>`<tr><td>${r.code}</td><td>${r.name}</td><td><b>${r.ti}</b></td><td>${r.ton??'-'}</td></tr>`).join('');
+}
+
+function renderStores() {
+  const q = (document.getElementById('stBox')?.value || '').trim().toLowerCase();
+  const list = (DATA.stores_drilldown || []).filter(s => {
+    if (ST_TAG !== '全部' && !(s.tags || []).includes(ST_TAG)) return false;
+    if (!q) return true;
+    return (s.name + ' ' + s.code + ' ' + s.staff + ' ' + (s.details || []).join(' ')).toLowerCase().includes(q);
+  });
+  document.getElementById('storeList').innerHTML = list.length ? list.map(s => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <span style="font-weight:700;font-size:14px;">${s.name}</span>
+        <span class="pill">${s.staff || '待定'}</span>
+      </div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">编码：${s.code || '-'}</div>
+      <div>${(s.tags||[]).map(t=>`<span class="badge ${t==='陈列未签'||t==='三项不合格'?'b-red':'b-amber'}">${t}</span>`).join('')}</div>
+      <div style="font-size:12px;color:#334155;margin-top:6px;line-height:1.45;">${(s.details||[]).join('<br>')}</div>
+    </div>
+  `).join('') : '<div class="card" style="color:var(--muted)">没有匹配的异常门店</div>';
+}
+
+function renderSkus() {
+  const q = (document.getElementById('skuBox')?.value || '').trim().toLowerCase();
+  const skus = ((DATA.sku_psi && DATA.sku_psi.skus) || []).filter(r => {
+    if (SKU_FILTER !== '全部' && !r.status.includes(SKU_FILTER)) return false;
+    if (!q) return true;
+    return (r.name + ' ' + r.code).toLowerCase().includes(q);
+  });
+  document.getElementById('topStk').innerHTML = skus.map(r => {
+    const cls = r.status.includes('急需补货') || r.status.includes('效期') ? 'b-red' : (r.status.includes('偏高') ? 'b-amber' : 'b-green');
+    return `<tr><td><b>${r.name}</b><div style="font-size:11px;color:var(--muted)">${r.code}</div></td><td><b>${r.ti}</b></td><td>${r.recent_order_ti}</td><td>${r.est_daily_ti}</td><td>${r.dos ?? '-'}</td><td><span class="badge ${cls}">${r.status}</span></td></tr>`;
+  }).join('');
+}
+
+function renderMsgs() {
+  document.getElementById('msgList').innerHTML = (DATA.group_reports || []).map((m, idx) => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <b style="font-size:14px;">${m.title}</b>
+        <button class="copy-btn" onclick="copyMsg(${idx}, this)">📋 一键复制</button>
+      </div>
+      <div class="pre-msg">${m.text}</div>
+    </div>
+  `).join('');
 }
 
 function renderProj() {
