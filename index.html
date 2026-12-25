@@ -374,14 +374,57 @@ function renderSkus() {
 
 function buildExcelTablePng(m) {
   const headers = m.headers || [];
-  const rows = (m.rows || []).slice(0, 35);
+  const allRows = m.rows || [];
+  const rows = allRows.slice(0, 30);
   if (!headers.length) return '';
-  const dpr = 2;
-  const padX = 12, rowH = 30, hdrH = 34, titleH = 38, footH = 24;
+
+  // 专为手机微信群阅读设计：540px 逻辑宽 + 3x 超清渲染（1620px 实像素）+ 自动换行不截断
+  const dpr = 3;
+  const width = 540;
+  const margin = 12;
+  const tblW = width - margin * 2;
   const colCnt = headers.length;
-  const width = colCnt === 2 ? 720 : (colCnt === 3 ? 820 : 900);
-  const colWs = colCnt === 2 ? [190, 530] : (colCnt === 3 ? [110, 290, 420] : [360, 140, 140, 260]);
-  const height = titleH + hdrH + Math.max(1, rows.length) * rowH + footH;
+  const colWs = colCnt === 2
+    ? [144, tblW - 144]
+    : (colCnt === 3
+      ? [78, 198, tblW - 276]
+      : [224, 72, 68, tblW - 364]);
+
+  const padX = 10, padY = 10, lineH = 22;
+  const titleH = 56, hdrH = 42, footH = 34;
+  const fontBody = '15px "Microsoft YaHei", "PingFang SC", sans-serif';
+  const fontBodyBold = 'bold 15px "Microsoft YaHei", "PingFang SC", sans-serif';
+
+  // 先用临时画布测量每行折行高度
+  const measCv = document.createElement('canvas');
+  const mctx = measCv.getContext('2d');
+  const wrapCell = (txt, maxW, isBold) => {
+    mctx.font = isBold ? fontBodyBold : fontBody;
+    const raw = String(txt ?? '').trim() || '-';
+    const lines = [];
+    for (const seg of raw.split('\n')) {
+      let line = '';
+      for (const ch of seg) {
+        if (mctx.measureText(line + ch).width > maxW && line) {
+          lines.push(line);
+          line = ch;
+        } else {
+          line += ch;
+        }
+      }
+      if (line) lines.push(line);
+    }
+    return lines.length ? lines : ['-'];
+  };
+
+  const layoutRows = rows.map(r => {
+    const cellLines = r.map((val, ci) => wrapCell(val, colWs[ci] - padX * 2, ci === 0 || ci === colCnt - 1));
+    const maxLines = Math.max(1, ...cellLines.map(ls => ls.length));
+    return { cellLines, h: Math.max(42, padY * 2 + maxLines * lineH) };
+  });
+
+  const bodyH = layoutRows.length ? layoutRows.reduce((s, r) => s + r.h, 0) : 48;
+  const height = margin + titleH + hdrH + bodyH + footH + margin;
 
   const cv = document.createElement('canvas');
   cv.width = width * dpr;
@@ -389,76 +432,95 @@ function buildExcelTablePng(m) {
   const ctx = cv.getContext('2d');
   ctx.scale(dpr, dpr);
 
-  // Background
+  // 白底背景
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  // Title bar (Excel sheet title)
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, width, titleH);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${m.title}（共 ${(m.rows || []).length} 条）`, padX, titleH / 2);
+  const tblX = margin, tblTop = margin;
 
-  // Header row
-  let y = titleH;
-  ctx.fillStyle = '#1e3a8a';
-  ctx.fillRect(0, y, width, hdrH);
+  // 顶部深蓝标题栏
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(tblX, tblTop, tblW, titleH);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
-  let x = 0;
+  ctx.font = 'bold 20px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(m.title, tblX + 14, tblTop + 22);
+  ctx.fillStyle = '#93c5fd';
+  ctx.font = '13px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillText(`嘉钰商贸 · 共 ${allRows.length} 条 · ${(DATA.generated_at || '').slice(5, 16)}`, tblX + 14, tblTop + 43);
+
+  // Excel 深蓝表头
+  let y = tblTop + titleH;
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(tblX, y, tblW, hdrH);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 16px "Microsoft YaHei", "PingFang SC", sans-serif';
+  let x = tblX;
   for (let i = 0; i < colCnt; i++) {
     ctx.fillText(headers[i], x + padX, y + hdrH / 2);
     x += colWs[i];
   }
 
-  // Data rows
-  ctx.font = '12px "Microsoft YaHei", sans-serif';
-  const fitText = (txt, maxW) => {
-    let s = String(txt ?? '');
-    if (ctx.measureText(s).width <= maxW) return s;
-    while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
-    return s + '…';
-  };
-
-  if (!rows.length) {
-    y += hdrH;
+  // 数据行（自动换行 + 斑马纹 + 异常标红加粗）
+  y += hdrH;
+  const rowYs = [tblTop + titleH, y];
+  if (!layoutRows.length) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(tblX, y, tblW, 48);
     ctx.fillStyle = '#64748b';
-    ctx.fillText('暂无差异记录', padX, y + rowH / 2);
+    ctx.font = fontBody;
+    ctx.fillText('暂无差异记录，全部达标 ✅', tblX + 14, y + 24);
+    y += 48;
+    rowYs.push(y);
   } else {
-    rows.forEach((r, ri) => {
-      y = titleH + hdrH + ri * rowH;
-      ctx.fillStyle = ri % 2 === 1 ? '#f8fafc' : '#ffffff';
-      ctx.fillRect(0, y, width, rowH);
-      let cx = 0;
+    layoutRows.forEach((lr, ri) => {
+      ctx.fillStyle = ri % 2 === 1 ? '#f1f5f9' : '#ffffff';
+      ctx.fillRect(tblX, y, tblW, lr.h);
+      let cx = tblX;
       for (let ci = 0; ci < colCnt; ci++) {
-        const val = String(r[ci] ?? '');
-        ctx.fillStyle = (ci === colCnt - 1 && (val.includes('缺') || val.includes('不') || val.includes('未') || val.includes('效期'))) ? '#dc2626' : '#1e293b';
-        ctx.fillText(fitText(val, colWs[ci] - padX * 1.6), cx + padX, y + rowH / 2);
+        const ls = lr.cellLines[ci];
+        const joined = ls.join('');
+        const isWarnRed = ci === colCnt - 1 && (joined.includes('缺') || joined.includes('不') || joined.includes('未') || joined.includes('效期') || joined.includes('急需'));
+        const isWarnAmber = ci === colCnt - 1 && joined.includes('偏高');
+        ctx.fillStyle = isWarnRed ? '#dc2626' : (isWarnAmber ? '#b45309' : (ci === 0 ? '#0f172a' : '#1e293b'));
+        ctx.font = (ci === 0 || isWarnRed || isWarnAmber) ? fontBodyBold : fontBody;
+        const startY = y + (lr.h - ls.length * lineH) / 2 + lineH / 2;
+        ls.forEach((line, li) => {
+          ctx.fillText(line, cx + padX, startY + li * lineH);
+        });
         cx += colWs[ci];
       }
+      y += lr.h;
+      rowYs.push(y);
     });
   }
 
-  // Excel grid lines
-  ctx.strokeStyle = '#cbd5e1';
+  const tblBot = y;
+
+  // 清晰 Excel 网格线
+  ctx.strokeStyle = '#94a3b8';
   ctx.lineWidth = 1;
-  const tblTop = titleH, tblBot = titleH + hdrH + Math.max(1, rows.length) * rowH;
-  for (let ry = tblTop; ry <= tblBot; ry += (ry === tblTop ? hdrH : rowH)) {
-    ctx.beginPath(); ctx.moveTo(0, ry + 0.5); ctx.lineTo(width, ry + 0.5); ctx.stroke();
-  }
-  let gx = 0;
+  rowYs.forEach(ry => {
+    ctx.beginPath(); ctx.moveTo(tblX, ry + 0.5); ctx.lineTo(tblX + tblW, ry + 0.5); ctx.stroke();
+  });
+  let gx = tblX;
   for (let i = 0; i <= colCnt; i++) {
-    ctx.beginPath(); ctx.moveTo(gx + 0.5, tblTop); ctx.lineTo(gx + 0.5, tblBot); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx + 0.5, tblTop + titleH); ctx.lineTo(gx + 0.5, tblBot); ctx.stroke();
     if (i < colCnt) gx += colWs[i];
   }
 
-  // Footer
-  ctx.fillStyle = '#64748b';
-  ctx.font = '11px "Microsoft YaHei", sans-serif';
-  const trunc = (m.rows || []).length > 35 ? `仅展示前35条，完整共${m.rows.length}条 · ` : '';
-  ctx.fillText(`${trunc}嘉钰商贸工作台 · ${DATA.generated_at || ''}`, padX, tblBot + footH / 2);
+  // 外框加粗（像 Excel 选区截图边框）
+  ctx.strokeStyle = '#1e3a8a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(tblX, tblTop, tblW, tblBot - tblTop);
+
+  // 底部备注条
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(tblX, tblBot + 1, tblW, footH);
+  ctx.fillStyle = '#475569';
+  ctx.font = '12px "Microsoft YaHei", "PingFang SC", sans-serif';
+  const trunc = allRows.length > 30 ? `仅展示前30条（共${allRows.length}条） · ` : '';
+  ctx.fillText(`${trunc}点击图片可放大保存 · 土豆工作台`, tblX + 10, tblBot + footH / 2);
 
   return cv.toDataURL('image/png');
 }
