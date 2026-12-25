@@ -22,7 +22,16 @@
   .wrap { max-width:1200px; margin:0 auto; padding:12px 12px 40px; }
   .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:8px; margin-bottom:12px; }
   .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .kpi .l { font-size:11px; color:var(--muted); }
+  .kpi.stale { background:#f8fafc; opacity:.78; border-style:dashed; }
+  .kpi .l { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; gap:4px; }
+  .kpi-dt { font-size:10px; padding:1px 5px; border-radius:4px; font-weight:600; }
+  .dt-ok { background:#dcfce7; color:#15803d; }
+  .dt-old { background:#fef3c7; color:#b45309; }
+  .dt-miss { background:#fee2e2; color:#b91c1c; }
+  .fresh-bar { display:flex; gap:6px; flex-wrap:wrap; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:10px; align-items:center; }
+  .fresh-chip { font-size:11px; padding:3px 8px; border-radius:99px; font-weight:600; }
+  .order-card { background:var(--card); border:1px solid #bfdbfe; border-left:4px solid var(--brand); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  .warn-box { font-size:12px; padding:6px 9px; border-radius:6px; margin-top:6px; line-height:1.45; }
   .kpi .v { font-size:18px; font-weight:700; margin-top:3px; }
   .kpi .h { font-size:11px; color:var(--muted); margin-top:3px; }
   .alert-bar { background:var(--card); border:1px solid #fecaca; border-left:4px solid var(--red); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
@@ -77,12 +86,14 @@
       <div class="sub" id="genSub">加载中...</div>
     </div>
     <div style="display:flex;gap:6px;">
-      <button class="btn-sm" onclick="reloadData()">🔄 刷新</button>
-      <button class="btn-sm" onclick="logout()">🔒</button>
+      <button class="btn-sm" id="refreshBtn" onclick="reloadData()">🔄 刷新</button>
+      <button class="btn-sm" id="lockBtn" onclick="logout()">🔒</button>
     </div>
   </header>
   <div class="wrap">
+    <div class="fresh-bar" id="freshBar"></div>
     <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="order-card" id="orderCard" style="display:none;"></div>
     <div class="alert-bar">
       <h3>⚠️ 实时待拍板 & 高风险提醒（<span id="alCnt">0</span>）</h3>
       <div id="alList"></div>
@@ -228,19 +239,74 @@ function fallbackCopy(txt, cb) {
   document.body.removeChild(ta);
 }
 
+function dtBadge(dtStr) {
+  if (!dtStr || dtStr === '-') return `<span class="kpi-dt dt-miss">未到</span>`;
+  const today = (DATA.generated_at || '').slice(0, 10);
+  const d = dtStr.slice(0, 10);
+  if (d === today) return `<span class="kpi-dt dt-ok">${d.slice(5)}</span>`;
+  const diff = Math.round((new Date(today) - new Date(d)) / 86400000);
+  const lbl = diff === 1 ? '昨日数据' : (diff > 1 ? `${diff}天前` : d.slice(5));
+  return `<span class="kpi-dt ${diff >= 2 ? 'dt-miss' : 'dt-old'}">${d.slice(5)}·${lbl}</span>`;
+}
+
+function isStaleDate(dtStr) {
+  if (!dtStr || dtStr === '-') return true;
+  const today = (DATA.generated_at || '').slice(0, 10);
+  return dtStr.slice(0, 10) !== today;
+}
+
 function renderAll() {
   const ps = DATA.psi_snapshot || {};
   const sp = DATA.sku_psi || {};
-  document.getElementById('genSub').textContent = '更新：' + DATA.generated_at;
+  const to = DATA.today_orders || {};
+  const fr = DATA.data_freshness || [];
+  document.getElementById('genSub').textContent = '更新：' + DATA.generated_at + (window.__OFFLINE_DATA__ ? '（电脑离线版）' : '');
+
+  // 顶部今日已到/未到新鲜度清单
+  document.getElementById('freshBar').innerHTML = `<span style="font-size:11px;font-weight:700;color:var(--muted);">📡 今日数据状态：</span>` +
+    fr.map(f => {
+      const cls = f.tone === 'green' ? 'dt-ok' : (f.tone === 'amber' ? 'dt-old' : 'dt-miss');
+      const icon = f.is_today ? '✅' : (f.stale_days === 1 ? '🕒' : '⚠️');
+      return `<span class="fresh-chip ${cls}">${icon} ${f.name} ${f.date !== '-' ? f.date.slice(5) : ''} ${f.is_today ? '已到' : f.label}</span>`;
+    }).join('');
+
+  const perfDt = (fr.find(x => x.name === '基础数据') || {}).date || '-';
+  const zpDt = sp.latest_zp_date || '-';
+  const agDt = ps.agreement_date || '-';
+  const expDt = ps.dms_expiry_date_raw || '-';
+  const ordDt = to.order_date || '-';
+
   const kpis = [
-    { l:'12月看板达成', v:(DATA.perf&&DATA.perf.kanban)?`${DATA.perf.kanban.amt.toFixed(2)}万 (${DATA.perf.kanban.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
-    { l:'舟谱真实库存', v:ps.zhoupu_real_ti || '-', h:'成本 ' + (ps.zhoupu_real_cost || '-') },
-    { l:'舟谱当月销售', v:ps.zhoupu_mtd_sales || '-', h:'今日下单 ' + (ps.zhoupu_today_order || '-') },
-    { l:'SKU周转预警', v:`缺${sp.urgent_count??0} / 高${sp.overstock_count??0}`, h:`效期30天+：${sp.expiry_risk_count??0}品` },
-    { l:'陈列协议待签', v:ps.agreement_1225 || '-', h:'异常门店共 ' + (DATA.stats?.drilldown_store_count ?? 0) + ' 家' },
-    { l:'伊利项目主线', v:(DATA.stats?.project_threads ?? 0)+' 条', h:'预警 '+(DATA.stats?.pending_alerts ?? 0)+' 项' }
+    { l:'12月看板达成', dt:perfDt, v:(DATA.perf&&DATA.perf.kanban)?`${DATA.perf.kanban.amt.toFixed(2)}万 (${DATA.perf.kanban.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
+    { l:'今日云商下单', dt:ordDt, v:to.total_ti ? `${to.total_ti}提 / ${(to.total_amt_yuan/10000).toFixed(2)}万` : '暂无下单', h:to.total_ton ? `${to.total_ton}吨 · ${to.items?.length||0}个品项` : (to.file || '-') },
+    { l:'舟谱真实库存', dt:zpDt, v:ps.zhoupu_real_ti || '-', h:`缺${sp.urgent_count??0}品(<7天) · 高${sp.overstock_count??0}品(>30天)` },
+    { l:'金典效期(30天内)', dt:expDt, v:ps.dms_expiry_ratio || '-', h:`30天+记录：${sp.expiry_risk_count??0}品` },
+    { l:'陈列协议待签', dt:agDt, v:ps.agreement_1225 || '-', h:'异常门店共 ' + (DATA.stats?.drilldown_store_count ?? 0) + ' 家' },
+    { l:'伊利项目主线', dt:(DATA.generated_at||'').slice(0,10), v:(DATA.stats?.project_threads ?? 0)+' 条', h:'待拍板/预警 '+(DATA.stats?.pending_alerts ?? 0)+' 项' }
   ];
-  document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`<div class="kpi ${isStaleDate(k.dt)?'stale':''}"><div class="l"><span>${k.l}</span>${dtBadge(k.dt)}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+
+  // 今日云商下单卡片 + 库存对照提示
+  const oc = document.getElementById('orderCard');
+  if (to && (to.items?.length || to.urgent_not_ordered?.length)) {
+    oc.style.display = 'block';
+    const ov = to.overstock_ordered || [];
+    const ug = to.urgent_not_ordered || [];
+    const ovHtml = ov.length ? `<div class="warn-box b-red">🔴 <b>仓库已积压(&gt;30天)今天还在下（${ov.length}品）：</b>${ov.map(x=>`${x.name}(下${x.order_ti}提/库${x.stock_ti}提)`).join('；')}</div>` : '';
+    const ugHtml = ug.length ? `<div class="warn-box b-amber">🟡 <b>快断货(&lt;7天)今天却没下（${ug.length}品）：</b>${ug.map(x=>`${x.name}(仅剩${x.stock_ti}提/约${x.dos}天)`).join('；')}</div>` : '';
+    const rowsHtml = (to.items || []).map(it => `<tr><td>${it.name}${it.warn?` <span class="badge b-red">${it.warn}</span>`:''}</td><td><b>${it.qty_ti}</b></td><td>${it.ton}</td><td>${(it.amt_yuan/10000).toFixed(2)}万</td><td>${it.stock_ti ?? '-'}</td></tr>`).join('');
+    oc.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+        <b style="font-size:13px;color:var(--brand);">🛒 嘉钰每日云商下单（${to.order_date} · ${to.total_ti}提 / ${to.total_ton}吨 / ￥${Number(to.total_amt_yuan||0).toLocaleString()}）</b>
+        ${dtBadge(to.order_date)}
+      </div>
+      ${ovHtml}${ugHtml}
+      ${rowsHtml ? `<details style="margin-top:8px;"><summary style="font-size:12px;color:var(--brand);cursor:pointer;font-weight:600;">展开查看本次下单品项明细（${to.items.length}项）</summary><div class="tbl-wrap" style="margin-top:6px;margin-bottom:0;"><table style="min-width:420px;"><thead><tr><th>品项</th><th>下单(提)</th><th>吨数</th><th>金额</th><th>舟谱在库</th></tr></thead><tbody>${rowsHtml}</tbody></table></div></details>` : ''}
+    `;
+  } else {
+    oc.style.display = 'none';
+  }
+
   document.getElementById('alCnt').textContent = DATA.alerts.length;
   document.getElementById('alList').innerHTML = DATA.alerts.map(a=>`<div class="alert-item"><strong>[${a.level}] ${a.title}</strong><div style="color:#475569;margin-top:2px;">${a.detail}</div></div>`).join('');
   renderProj();
@@ -454,6 +520,15 @@ window.apkAutoUnlock = async (pass) => {
 };
 
 (async () => {
+  if (window.__OFFLINE_DATA__) {
+    DATA = window.__OFFLINE_DATA__;
+    document.getElementById('lockScreen').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    const lb = document.getElementById('lockBtn'); if (lb) lb.style.display = 'none';
+    const rb = document.getElementById('refreshBtn'); if (rb) rb.onclick = () => location.reload();
+    renderAll();
+    return;
+  }
   const saved = localStorage.getItem(KEY_STORE);
   if (saved) { try { await loadWithPass(saved); } catch(e) {} }
 })();
