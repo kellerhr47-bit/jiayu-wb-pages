@@ -53,6 +53,10 @@
   .bar-row { display:flex; align-items:center; gap:8px; font-size:11px; margin-bottom:5px; }
   .bar-bg { flex:1; height:10px; background:#e2e8f0; border-radius:99px; overflow:hidden; }
   .bar-fill { height:100%; background:linear-gradient(90deg,#2563eb,#1d4ed8); border-radius:99px; }
+  .tbl-img { width:100%; border:1px solid var(--line); border-radius:8px; margin-top:8px; display:block; cursor:zoom-in; background:#fff; }
+  .img-modal { display:none; position:fixed; inset:0; background:rgba(15,23,42,.88); z-index:99; padding:14px; overflow:auto; align-items:flex-start; justify-content:center; }
+  .img-modal.open { display:flex; }
+  .img-modal img { max-width:100%; border-radius:6px; background:#fff; box-shadow:0 8px 30px rgba(0,0,0,.5); }
 </style>
 </head>
 <body>
@@ -128,6 +132,9 @@
       <div id="msgList"></div>
     </div>
   </div>
+</div>
+<div id="imgModal" class="img-modal" onclick="this.classList.remove('open')">
+  <img id="modalImg" src="" alt="Excel表格预览">
 </div>
 
 <script>
@@ -299,23 +306,129 @@ function renderSkus() {
   }).join('');
 }
 
+function buildExcelTablePng(m) {
+  const headers = m.headers || [];
+  const rows = (m.rows || []).slice(0, 35);
+  if (!headers.length) return '';
+  const dpr = 2;
+  const padX = 12, rowH = 30, hdrH = 34, titleH = 38, footH = 24;
+  const colCnt = headers.length;
+  const width = colCnt === 2 ? 720 : (colCnt === 3 ? 820 : 900);
+  const colWs = colCnt === 2 ? [190, 530] : (colCnt === 3 ? [110, 290, 420] : [360, 140, 140, 260]);
+  const height = titleH + hdrH + Math.max(1, rows.length) * rowH + footH;
+
+  const cv = document.createElement('canvas');
+  cv.width = width * dpr;
+  cv.height = height * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  // Background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+
+  // Title bar (Excel sheet title)
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, width, titleH);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${m.title}（共 ${(m.rows || []).length} 条）`, padX, titleH / 2);
+
+  // Header row
+  let y = titleH;
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(0, y, width, hdrH);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+  let x = 0;
+  for (let i = 0; i < colCnt; i++) {
+    ctx.fillText(headers[i], x + padX, y + hdrH / 2);
+    x += colWs[i];
+  }
+
+  // Data rows
+  ctx.font = '12px "Microsoft YaHei", sans-serif';
+  const fitText = (txt, maxW) => {
+    let s = String(txt ?? '');
+    if (ctx.measureText(s).width <= maxW) return s;
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+    return s + '…';
+  };
+
+  if (!rows.length) {
+    y += hdrH;
+    ctx.fillStyle = '#64748b';
+    ctx.fillText('暂无差异记录', padX, y + rowH / 2);
+  } else {
+    rows.forEach((r, ri) => {
+      y = titleH + hdrH + ri * rowH;
+      ctx.fillStyle = ri % 2 === 1 ? '#f8fafc' : '#ffffff';
+      ctx.fillRect(0, y, width, rowH);
+      let cx = 0;
+      for (let ci = 0; ci < colCnt; ci++) {
+        const val = String(r[ci] ?? '');
+        ctx.fillStyle = (ci === colCnt - 1 && (val.includes('缺') || val.includes('不') || val.includes('未') || val.includes('效期'))) ? '#dc2626' : '#1e293b';
+        ctx.fillText(fitText(val, colWs[ci] - padX * 1.6), cx + padX, y + rowH / 2);
+        cx += colWs[ci];
+      }
+    });
+  }
+
+  // Excel grid lines
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  const tblTop = titleH, tblBot = titleH + hdrH + Math.max(1, rows.length) * rowH;
+  for (let ry = tblTop; ry <= tblBot; ry += (ry === tblTop ? hdrH : rowH)) {
+    ctx.beginPath(); ctx.moveTo(0, ry + 0.5); ctx.lineTo(width, ry + 0.5); ctx.stroke();
+  }
+  let gx = 0;
+  for (let i = 0; i <= colCnt; i++) {
+    ctx.beginPath(); ctx.moveTo(gx + 0.5, tblTop); ctx.lineTo(gx + 0.5, tblBot); ctx.stroke();
+    if (i < colCnt) gx += colWs[i];
+  }
+
+  // Footer
+  ctx.fillStyle = '#64748b';
+  ctx.font = '11px "Microsoft YaHei", sans-serif';
+  const trunc = (m.rows || []).length > 35 ? `仅展示前35条，完整共${m.rows.length}条 · ` : '';
+  ctx.fillText(`${trunc}嘉钰商贸工作台 · ${DATA.generated_at || ''}`, padX, tblBot + footH / 2);
+
+  return cv.toDataURL('image/png');
+}
+
+function openImgModal(src) {
+  document.getElementById('modalImg').src = src;
+  document.getElementById('imgModal').classList.add('open');
+}
+
+function downloadPng(idx) {
+  const m = (DATA.group_reports || [])[idx];
+  if (!m) return;
+  const url = buildExcelTablePng(m);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${m.id}_差异表.png`;
+  a.click();
+}
+
 function renderMsgs() {
   document.getElementById('msgList').innerHTML = (DATA.group_reports || []).map((m, idx) => {
-    const hdrs = (m.headers || []).map(h => `<th>${h}</th>`).join('');
-    const rows = (m.rows || []).slice(0, 15).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
-    const extra = (m.rows || []).length > 15 ? `<div style="font-size:11px;color:var(--muted);padding:4px 8px;">仅预览前15条（共${m.rows.length}条，点“复制表格”可拷全量）</div>` : '';
-    const tbl = hdrs && rows ? `<div class="tbl-wrap" style="margin-top:8px;margin-bottom:0;"><table style="min-width:340px;"><thead><tr>${hdrs}</tr></thead><tbody>${rows}</tbody></table>${extra}</div>` : '';
+    const pngUrl = buildExcelTablePng(m);
+    const imgHtml = pngUrl ? `<img class="tbl-img" src="${pngUrl}" onclick="openImgModal(this.src)" alt="${m.title}">` : '';
     return `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <b style="font-size:14px;">${m.title}（${(m.rows||[]).length}条）</b>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="copy-btn" onclick="copyMsg(${idx}, this)">📋 复制话术发群</button>
             <button class="copy-btn" style="background:#0f766e;" onclick="copyTsv(${idx}, this)">📊 复制表格</button>
+            <button class="copy-btn" style="background:#475569;" onclick="downloadPng(${idx})">🖼️ 存图片</button>
           </div>
         </div>
         <div class="pre-msg">${m.text}</div>
-        ${tbl}
+        <div style="font-size:11px;color:var(--muted);margin-top:8px;">👇 Excel 风格表格图片（点图片可放大截屏/长按转发微信群）：</div>
+        ${imgHtml}
       </div>
     `;
   }).join('');
