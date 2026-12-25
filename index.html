@@ -189,8 +189,7 @@ function setSkuFilter(f, btn) {
   renderSkus();
 }
 
-function copyMsg(idx, btn) {
-  const txt = (DATA.group_reports || [])[idx]?.text || '';
+function copyText(txt, btn) {
   const done = () => {
     const old = btn.textContent;
     btn.textContent = '✅ 已复制';
@@ -201,6 +200,14 @@ function copyMsg(idx, btn) {
   } else {
     fallbackCopy(txt, done);
   }
+}
+
+function copyMsg(idx, btn) {
+  copyText((DATA.group_reports || [])[idx]?.text || '', btn);
+}
+
+function copyTsv(idx, btn) {
+  copyText((DATA.group_reports || [])[idx]?.tsv || '', btn);
 }
 
 function fallbackCopy(txt, cb) {
@@ -293,15 +300,25 @@ function renderSkus() {
 }
 
 function renderMsgs() {
-  document.getElementById('msgList').innerHTML = (DATA.group_reports || []).map((m, idx) => `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <b style="font-size:14px;">${m.title}</b>
-        <button class="copy-btn" onclick="copyMsg(${idx}, this)">📋 一键复制</button>
+  document.getElementById('msgList').innerHTML = (DATA.group_reports || []).map((m, idx) => {
+    const hdrs = (m.headers || []).map(h => `<th>${h}</th>`).join('');
+    const rows = (m.rows || []).slice(0, 15).map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+    const extra = (m.rows || []).length > 15 ? `<div style="font-size:11px;color:var(--muted);padding:4px 8px;">仅预览前15条（共${m.rows.length}条，点“复制表格”可拷全量）</div>` : '';
+    const tbl = hdrs && rows ? `<div class="tbl-wrap" style="margin-top:8px;margin-bottom:0;"><table style="min-width:340px;"><thead><tr>${hdrs}</tr></thead><tbody>${rows}</tbody></table>${extra}</div>` : '';
+    return `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <b style="font-size:14px;">${m.title}（${(m.rows||[]).length}条）</b>
+          <div style="display:flex;gap:6px;">
+            <button class="copy-btn" onclick="copyMsg(${idx}, this)">📋 复制话术发群</button>
+            <button class="copy-btn" style="background:#0f766e;" onclick="copyTsv(${idx}, this)">📊 复制表格</button>
+          </div>
+        </div>
+        <div class="pre-msg">${m.text}</div>
+        ${tbl}
       </div>
-      <div class="pre-msg">${m.text}</div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 function renderProj() {
