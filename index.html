@@ -181,6 +181,12 @@ function renderProj() {
   `).join('');
 }
 
+window.apkAutoUnlock = async (pass) => {
+  if (!DATA && pass) {
+    try { await loadWithPass(pass); } catch(e) {}
+  }
+};
+
 (async () => {
   const saved = localStorage.getItem(KEY_STORE);
   if (saved) { try { await loadWithPass(saved); } catch(e) {} }
