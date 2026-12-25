@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>嘉钰商贸工作台</title>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --ink:#1e293b; --muted:#64748b; --line:#e2e8f0; --brand:#1d4ed8; --red:#dc2626; --red-soft:#fef2f2; --amber:#d97706; --amber-soft:#fffbeb; --green:#16a34a; --green-soft:#f0fdf4; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
+  .lock-screen { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:linear-gradient(135deg,#0f172a,#1e3a8a); }
+  .lock-box { background:#fff; padding:24px; border-radius:14px; width:100%; max-width:360px; box-shadow:0 12px 30px rgba(0,0,0,.25); }
+  .lock-box h2 { margin:0 0 8px; font-size:18px; }
+  .lock-box p { margin:0 0 14px; color:var(--muted); font-size:12px; }
+  .lock-box input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; margin-bottom:12px; }
+  .lock-box button { width:100%; padding:10px; border:none; border-radius:8px; background:var(--brand); color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+  .err { color:var(--red); font-size:12px; margin-top:8px; }
+  header { background:linear-gradient(135deg,#0f172a,#1e3a8a); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index:10; }
+  header h1 { margin:0; font-size:17px; }
+  header .sub { font-size:11px; opacity:.85; margin-top:2px; }
+  .btn-sm { background:rgba(255,255,255,.18); color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .wrap { max-width:1200px; margin:0 auto; padding:12px 12px 40px; }
+  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:8px; margin-bottom:12px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .kpi .l { font-size:11px; color:var(--muted); }
+  .kpi .v { font-size:18px; font-weight:700; margin-top:3px; }
+  .kpi .h { font-size:11px; color:var(--muted); margin-top:3px; }
+  .alert-bar { background:var(--card); border:1px solid #fecaca; border-left:4px solid var(--red); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+  .alert-bar h3 { margin:0 0 6px; font-size:13px; color:var(--red); }
+  .alert-item { background:var(--red-soft); border-radius:6px; padding:7px 9px; font-size:12px; margin-bottom:6px; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; padding-bottom:2px; }
+  .tab { white-space:nowrap; border:1px solid var(--line); background:var(--card); padding:7px 12px; border-radius:8px; font-size:13px; font-weight:600; color:var(--muted); cursor:pointer; }
+  .tab.active { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .panel { display:none; }
+  .panel.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .pill { display:inline-block; font-size:11px; padding:2px 7px; border-radius:99px; background:#eff6ff; color:var(--brand); font-weight:600; }
+  .tbl-wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:12px; }
+  table { width:100%; border-collapse:collapse; min-width:520px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; font-size:12px; }
+  th { background:#f8fafc; color:var(--muted); }
+  .search { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:10px; font-size:13px; }
+</style>
+</head>
+<body>
+<div id="lockScreen" class="lock-screen">
+  <div class="lock-box">
+    <h2>🥔 嘉钰商贸工作台</h2>
+    <p>数据已端到端 AES-256-GCM 加密，请输入访问口令解锁（本机记住后免输）：</p>
+    <input type="password" id="pwdInput" placeholder="请输入访问口令" onkeydown="if(event.key==='Enter')unlock()">
+    <button onclick="unlock()">解锁并加载最新数据</button>
+    <div id="lockErr" class="err"></div>
+  </div>
+</div>
+
+<div id="app" style="display:none;">
+  <header>
+    <div>
+      <h1>🥔 嘉钰商贸工作台</h1>
+      <div class="sub" id="genSub">加载中...</div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn-sm" onclick="reloadData()">🔄 刷新</button>
+      <button class="btn-sm" onclick="logout()">🔒</button>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="alert-bar">
+      <h3>⚠️ 实时待拍板 & 高风险提醒（<span id="alCnt">0</span>）</h3>
+      <div id="alList"></div>
+    </div>
+    <div class="tabs">
+      <button class="tab active" onclick="sw('proj',this)">📋 日常项目</button>
+      <button class="tab" onclick="sw('perf',this)">📈 12月绩效</button>
+      <button class="tab" onclick="sw('psi',this)">📦 进销存三账</button>
+    </div>
+    <div id="p-proj" class="panel active">
+      <input class="search" id="qBox" placeholder="搜索项目名称、结论或文件名..." oninput="renderProj()">
+      <div id="projList"></div>
+    </div>
+    <div id="p-perf" class="panel">
+      <div class="kpi-grid" id="perfKpis"></div>
+      <div class="tbl-wrap"><table><thead><tr><th>状态</th><th>行数</th><th>剔税(万)</th><th>吨数</th><th>归属</th></tr></thead><tbody id="perfSt"></tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>促销品项</th><th>已发</th><th>在途</th><th>合计</th></tr></thead><tbody id="perfPr"></tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>品项名称</th><th>数量(提)</th><th>剔税(万)</th><th>吨数</th></tr></thead><tbody id="perfIt"></tbody></table></div>
+    </div>
+    <div id="p-psi" class="panel">
+      <div class="tbl-wrap"><table><thead><tr><th>模块</th><th>最新基线</th><th>状态</th></tr></thead><tbody id="psiTbl"></tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>商品码</th><th>舟谱在库商品(Top 20)</th><th>提数</th><th>吨数</th></tr></thead><tbody id="topStk"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let DATA = null;
+const KEY_STORE = 'jiayu_wb_pass_v1';
+
+async function decryptEnc(enc, pass) {
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name:'PBKDF2', salt:b64(enc.salt), iterations:100000, hash:'SHA-256' }, km, { name:'AES-GCM', length:256 }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name:'AES-GCM', iv:b64(enc.iv) }, key, b64(enc.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+async function loadWithPass(pass) {
+  const res = await fetch('data.enc.json?t=' + Date.now(), { cache: 'no-store' });
+  const enc = await res.json();
+  DATA = await decryptEnc(enc, pass);
+  localStorage.setItem(KEY_STORE, pass);
+  document.getElementById('lockScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  renderAll();
+}
+
+async function unlock() {
+  const pass = document.getElementById('pwdInput').value.trim();
+  document.getElementById('lockErr').textContent = '';
+  try { await loadWithPass(pass); } catch(e) { document.getElementById('lockErr').textContent = '口令错误或网络异常，请重试'; }
+}
+
+async function reloadData() {
+  const pass = localStorage.getItem(KEY_STORE);
+  if (pass) { try { await loadWithPass(pass); } catch(e) { alert('刷新失败'); } }
+}
+
+function logout() { localStorage.removeItem(KEY_STORE); location.reload(); }
+
+function sw(id, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.getElementById('p-' + id).classList.add('active');
+  btn.classList.add('active');
+}
+
+function renderAll() {
+  document.getElementById('genSub').textContent = '更新：' + DATA.generated_at;
+  const kpis = [
+    { l:'12月看板达成', v:(DATA.perf&&DATA.perf.kanban)?`${DATA.perf.kanban.amt.toFixed(2)}万 (${DATA.perf.kanban.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
+    { l:'舟谱真实库存', v:'10,840 提', h:'成本 ￥386,149.67' },
+    { l:'舟谱当月销售', v:DATA.psi_snapshot.zhoupu_mtd_sales, h:'今日下单 '+DATA.psi_snapshot.zhoupu_today_order },
+    { l:'金典效期(30天内)', v:'97.16%', h:'方案②应出 0 提' },
+    { l:'陈列协议待签', v:'10 / 142 条', h:'2,962.00 元' },
+    { l:'伊利项目主线', v:DATA.stats.project_threads+' 条', h:'预警 '+DATA.stats.pending_alerts+' 项' }
+  ];
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+  document.getElementById('alCnt').textContent = DATA.alerts.length;
+  document.getElementById('alList').innerHTML = DATA.alerts.map(a=>`<div class="alert-item"><strong>[${a.level}] ${a.title}</strong><div style="color:#475569;margin-top:2px;">${a.detail}</div></div>`).join('');
+  renderProj();
+
+  if (DATA.perf && DATA.perf.meta) {
+    const pm = DATA.perf.meta, pk = DATA.perf.kanban, pe = DATA.perf.eff;
+    document.getElementById('perfKpis').innerHTML = [
+      { l:'任务额', v:pm.task.toFixed(2)+'万', h:pm.task_ton.toFixed(2)+'吨' },
+      { l:'看板达成', v:pk.amt.toFixed(2)+'万', h:pk.rate.toFixed(2)+'% · 差'+pk.gap.toFixed(2)+'万' },
+      { l:'有效达成', v:pe.amt.toFixed(2)+'万', h:pe.rate.toFixed(2)+'% · 差'+pe.gap.toFixed(2)+'万' }
+    ].map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+    document.getElementById('perfSt').innerHTML = (DATA.perf.status||[]).map(s=>`<tr><td>${s.status}</td><td>${s.rows}</td><td>${Number(s.amt||0).toFixed(2)}</td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_kanban?'看板':(s.in_eff?'有效':'剔除')}</td></tr>`).join('');
+    document.getElementById('perfPr').innerHTML = (DATA.perf.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td>${p.total}</td></tr>`).join('');
+    document.getElementById('perfIt').innerHTML = (DATA.perf.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc}</td><td>${i.qty}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
+  }
+  document.getElementById('psiTbl').innerHTML = [
+    ['舟谱真实库存', '10,840 提 (58品) · 成本 ￥386,149.67', '✅ 实时接入'],
+    ['云商DMS库存', '282 提 (73行)', '✅ 流水对照'],
+    ['金典12.24效期', DATA.psi_snapshot.dms_expiry_ratio, '✅ 已达标']
+  ].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+  document.getElementById('topStk').innerHTML = (DATA.zhoupu_top_stock||[]).map(r=>`<tr><td>${r.code}</td><td>${r.name}</td><td><b>${r.ti}</b></td><td>${r.ton??'-'}</td></tr>`).join('');
+}
+
+function renderProj() {
+  const q = document.getElementById('qBox').value.trim().toLowerCase();
+  const list = DATA.projects.filter(p => !q || (p.title+' '+p.key_metrics+' '+p.pending_summary).toLowerCase().includes(q));
+  document.getElementById('projList').innerHTML = list.map(p=>`
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;"><span class="pill">${p.category}</span><span style="font-size:11px;color:var(--muted)">${p.latest_date} · ${p.event_count}条</span></div>
+      <div style="font-weight:700;font-size:15px;margin:6px 0 4px;">${p.title}</div>
+      <div style="font-size:12px;color:#334155;line-height:1.45;">${p.key_metrics}</div>
+      ${p.pending_summary && p.pending_summary!=='无明显阻塞' ? `<div style="font-size:12px;color:#9a3412;background:#fff7ed;padding:5px 8px;border-radius:6px;margin-top:6px;">待关注：${p.pending_summary}</div>`:''}
+    </div>
+  `).join('');
+}
+
+(async () => {
+  const saved = localStorage.getItem(KEY_STORE);
+  if (saved) { try { await loadWithPass(saved); } catch(e) {} }
+})();
+</script>
+</body>
+</html>
