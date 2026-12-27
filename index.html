@@ -530,14 +530,51 @@ function openImgModal(src) {
   document.getElementById('imgModal').classList.add('open');
 }
 
-function downloadPng(idx) {
+function dataUrlToBlob(dataUrl) {
+  const parts = dataUrl.split(',');
+  const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/png';
+  const bin = atob(parts[1]);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+async function copyPng(idx, btn) {
   const m = (DATA.group_reports || [])[idx];
   if (!m) return;
   const url = buildExcelTablePng(m);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${m.id}_差异表.png`;
-  a.click();
+  const blob = dataUrlToBlob(url);
+  const origText = btn ? btn.textContent : '🖼️ 复制图片';
+  const origBg = btn ? btn.style.background : '#475569';
+  const flash = (msg, color) => {
+    if (!btn) return;
+    btn.textContent = msg;
+    btn.style.background = color || '#15803d';
+    setTimeout(() => { btn.textContent = origText; btn.style.background = origBg; }, 2200);
+  };
+
+  // 1. 优先直接写入系统图片剪贴板（微信里直接 Ctrl+V / 粘贴发送）
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      flash('✅ 已复制图片，去微信粘贴', '#15803d');
+      return;
+    }
+  } catch (e) {}
+
+  // 2. 手机端支持系统分享文件时，直接唤起分享菜单发微信
+  try {
+    const file = new File([blob], `${m.id}_差异表.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: m.title });
+      flash('✅ 已调起微信分享', '#15803d');
+      return;
+    }
+  } catch (e) {}
+
+  // 3. 兜底：弹出高清大图（手机长按图片直接转发微信 / 电脑右键「复制图像」）
+  openImgModal(url);
+  flash('👆 长按或右键复制图片', '#b45309');
 }
 
 function renderMsgs() {
@@ -551,11 +588,11 @@ function renderMsgs() {
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="copy-btn" onclick="copyMsg(${idx}, this)">📋 复制话术发群</button>
             <button class="copy-btn" style="background:#0f766e;" onclick="copyTsv(${idx}, this)">📊 复制表格</button>
-            <button class="copy-btn" style="background:#475569;" onclick="downloadPng(${idx})">🖼️ 存图片</button>
+            <button class="copy-btn" style="background:#7c3aed;" onclick="copyPng(${idx}, this)">🖼️ 复制图片</button>
           </div>
         </div>
         <div class="pre-msg">${m.text}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:8px;">👇 Excel 风格表格图片（点图片可放大截屏/长按转发微信群）：</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:8px;">👇 Excel 风格表格图片（点「复制图片」直接粘贴微信，或点大图长按转发）：</div>
         ${imgHtml}
       </div>
     `;
