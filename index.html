@@ -94,6 +94,7 @@
     <div class="fresh-bar" id="freshBar"></div>
     <div class="kpi-grid" id="kpiGrid"></div>
     <div class="order-card" id="orderCard" style="display:none;"></div>
+    <div class="order-card" id="keyOutCard" style="display:none;border-color:#c7d2fe;background:linear-gradient(180deg,#ffffff 0%,#f5f3ff 100%);"></div>
     <div class="alert-bar">
       <h3>⚠️ 实时待拍板 & 高风险提醒（<span id="alCnt">0</span>）</h3>
       <div id="alList"></div>
@@ -305,6 +306,33 @@ function renderAll() {
     `;
   } else {
     oc.style.display = 'none';
+  }
+
+  // 重点产品每日出库（舟谱真实出库）
+  const ko = DATA.key_outbound || {};
+  const koc = document.getElementById('keyOutCard');
+  if (ko && ko.groups && ko.groups.length) {
+    koc.style.display = 'block';
+    const sumTi = ko.groups.reduce((a, g) => a + Number(g.qty_ti || 0), 0);
+    const sumAmt = ko.groups.reduce((a, g) => a + Number(g.amt_yuan || 0), 0);
+    const gridHtml = ko.groups.map(g => `
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;">
+        <div style="font-size:11px;color:#475569;font-weight:600;">${g.group}</div>
+        <div style="font-size:17px;font-weight:800;color:#4f46e5;margin:2px 0;">${Number(g.qty_ti||0).toFixed(0)} <span style="font-size:11px;font-weight:600;">提</span></div>
+        <div style="font-size:11px;color:#64748b;">￥${Number(g.amt_yuan||0).toLocaleString()}</div>
+      </div>
+    `).join('');
+    const skuRows = ko.groups.flatMap(g => (g.skus || []).map(s => `<tr><td><span class="pill">${g.group}</span></td><td>${s.name}</td><td><b>${s.qty_ti}</b></td><td>￥${Number(s.amt_yuan||0).toLocaleString()}</td></tr>`)).join('');
+    koc.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <b style="font-size:13px;color:#4338ca;">🚚 重点产品每日出库 · 舟谱真实出库（${ko.biz_date || '-'} · 6类合计 ${sumTi.toFixed(0)}提 / ￥${sumAmt.toLocaleString()}）</b>
+        <span class="badge b-blue">全品类 ￥${Number(ko.total_all_amt_yuan||0).toLocaleString()}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">${gridHtml}</div>
+      ${skuRows ? `<details style="margin-top:8px;"><summary style="font-size:12px;color:#4338ca;cursor:pointer;font-weight:600;">展开查看 6 大重点产品出库 SKU 明细</summary><div class="tbl-wrap" style="margin-top:6px;margin-bottom:0;"><table style="min-width:420px;"><thead><tr><th>分类</th><th>商品名称</th><th>出库(提)</th><th>出库金额</th></tr></thead><tbody>${skuRows}</tbody></table></div></details>` : ''}
+    `;
+  } else {
+    koc.style.display = 'none';
   }
 
   document.getElementById('alCnt').textContent = DATA.alerts.length;
