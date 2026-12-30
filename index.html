@@ -343,21 +343,49 @@ function renderAll() {
   renderMsgs();
 
   if (DATA.perf && DATA.perf.meta) {
-    const pm = DATA.perf.meta, pr = DATA.perf.real || DATA.perf.kanban, pe = DATA.perf.eff, pt = DATA.perf_trend || {};
+    const pm = DATA.perf.meta, pk = DATA.perf.kanban || {}, pr = DATA.perf.real || pk, pe = DATA.perf.eff || pr, pt = DATA.perf_trend || {};
+    const taskWan = Number(pm.task || 0);
+    const task80 = taskWan * 0.8;
+    const realAmt = Number(pr.amt || 0), realRate = Number(pr.rate || 0);
+    const effAmt = Number(pe.amt || 0), effRate = Number(pe.rate || 0);
+    const kbAmt = Number(pk.amt || 0), kbRate = Number(pk.rate || 0);
+    const gap80Real = Math.max(0, task80 - realAmt);
+    const gap80Eff = Math.max(0, task80 - effAmt);
+    const tonOrIncl = pm.task_ton != null ? `${Number(pm.task_ton).toFixed(2)}吨` : `含税${Number(pm.task_incl||0).toFixed(2)}万`;
     document.getElementById('perfKpis').innerHTML = [
-      { l:'任务额', v:pm.task.toFixed(2)+'万', h:pm.task_ton.toFixed(2)+'吨 · 剩'+(pt.remaining_days??'-')+'天' },
-      { l:'实际达成', v:pr.amt.toFixed(2)+'万', h:pr.rate.toFixed(2)+'% · 日均需'+(pt.real_daily_needed??pt.kanban_daily_needed??'-')+'万' },
-      { l:'有效达成', v:pe.amt.toFixed(2)+'万', h:pe.rate.toFixed(2)+'% · 日均需'+(pt.eff_daily_needed??'-')+'万' }
+      { l:'12月任务额', v:taskWan.toFixed(2)+'万', h:`${tonOrIncl} · 截至${pm.data_day||'-'} · 剩${pt.remaining_days??'-'}天` },
+      { l:'纯签收关单', v:kbAmt.toFixed(2)+'万', h:`${kbRate.toFixed(2)}% · 差任务${Number(pk.gap||0).toFixed(2)}万` },
+      { l:'实际达成(含发运/登记)', v:realAmt.toFixed(2)+'万', h:`${realRate.toFixed(2)}% · 日均需${pt.real_daily_needed??pt.kanban_daily_needed??'-'}万 · 距80%${gap80Real>0?'差'+gap80Real.toFixed(2)+'万':'已达标'}` },
+      { l:'有效达成(含已输入)', v:effAmt.toFixed(2)+'万', h:`${effRate.toFixed(2)}% · 日均需${pt.eff_daily_needed??'-'}万 · 距80%${gap80Eff>0?'差'+gap80Eff.toFixed(2)+'万':'已达标'}` }
     ].map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
 
     const series = pt.daily_series || [];
-    const maxAmt = Math.max(1, ...series.map(s => s.amt));
-    document.getElementById('perfTrendBox').innerHTML = `<div style="font-weight:700;margin-bottom:8px;">📊 近期每日达成趋势（近 ${series.length} 天）</div>` +
-      (series.length ? series.map(s => `<div class="bar-row"><span style="width:42px;color:var(--muted)">${s.date}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, (s.amt/maxAmt)*100).toFixed(1)}%"></div></div><span style="width:58px;text-align:right;font-weight:600">${s.amt.toFixed(1)}万</span></div>`).join('') : '<div style="color:var(--muted);font-size:12px;">暂无日趋势明细</div>');
+    const maxAmt = Math.max(1, ...series.map(s => Number(s.amt || 0)));
+    const pRealW = Math.min(100, realRate).toFixed(1);
+    const pEffW = Math.min(100, effRate).toFixed(1);
+    const progHtml = `
+      <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
+          <b>🎯 达成进度总览（80% 线 = ${task80.toFixed(2)}万）</b>
+          <span style="color:var(--muted);">实际 ${realRate.toFixed(2)}% ｜ 有效 ${effRate.toFixed(2)}%</span>
+        </div>
+        <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${pEffW}%;background:#93c5fd;border-radius:999px;"></div>
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${pRealW}%;background:#2563eb;border-radius:999px;"></div>
+          <div title="80%线" style="position:absolute;left:80%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
+        </div>
+        <div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:5px;flex-wrap:wrap;">
+          <span><i style="display:inline-block;width:10px;height:10px;background:#2563eb;border-radius:2px;margin-right:4px;"></i>实际达成 ${realAmt.toFixed(2)}万</span>
+          <span><i style="display:inline-block;width:10px;height:10px;background:#93c5fd;border-radius:2px;margin-right:4px;"></i>已输入增量 ${(effAmt-realAmt).toFixed(2)}万</span>
+          <span><i style="display:inline-block;width:2px;height:10px;background:#dc2626;margin-right:4px;vertical-align:middle;"></i>80% 线 (${task80.toFixed(2)}万)</span>
+        </div>
+      </div>`;
+    document.getElementById('perfTrendBox').innerHTML = progHtml + `<div style="font-weight:700;margin-bottom:8px;">📊 近期每日达成趋势（近 ${series.length} 天）</div>` +
+      (series.length ? series.map(s => `<div class="bar-row"><span style="width:42px;color:var(--muted)">${s.date}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, (Number(s.amt||0)/maxAmt)*100).toFixed(1)}%"></div></div><span style="width:58px;text-align:right;font-weight:600">${Number(s.amt||0).toFixed(1)}万</span></div>`).join('') : '<div style="color:var(--muted);font-size:12px;">暂无日趋势明细</div>');
 
-    document.getElementById('perfSt').innerHTML = (DATA.perf.status||[]).map(s=>`<tr><td>${s.status}</td><td>${s.rows}</td><td>${Number(s.amt||0).toFixed(2)}</td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_real?'实际+有效':(s.in_eff?'有效(已输入)':'剔除')}</td></tr>`).join('');
-    document.getElementById('perfPr').innerHTML = (DATA.perf.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td>${p.total}</td></tr>`).join('');
-    document.getElementById('perfIt').innerHTML = (DATA.perf.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc}</td><td>${i.qty}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
+    document.getElementById('perfSt').innerHTML = (DATA.perf.status||[]).map(s=>`<tr><td><b>${s.status}</b></td><td>${s.rows}</td><td><b>${Number(s.amt||0).toFixed(2)}</b></td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_real?'<span class="badge b-green">实际+有效</span>':(s.in_eff?'<span class="badge b-blue">有效(已输入)</span>':'<span class="badge">剔除</span>')}</td></tr>`).join('');
+    document.getElementById('perfPr').innerHTML = (DATA.perf.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td><b>${p.total}</b></td></tr>`).join('');
+    document.getElementById('perfIt').innerHTML = (DATA.perf.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc||i.name||'-'}</td><td>${i.qty||0}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
   }
   document.getElementById('psiTbl').innerHTML = [
     ['舟谱真实库存', `${ps.zhoupu_real_ti || '-'} · 成本 ${ps.zhoupu_real_cost || '-'}`, `✅ ${sp.latest_zp_date || '-'}`],
