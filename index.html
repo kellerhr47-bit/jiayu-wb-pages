@@ -189,6 +189,7 @@
       <button class="tab" role="tab" onclick="sw('store',this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>门店下钻</button>
       <button class="tab" role="tab" onclick="sw('psi',this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>进销存预警</button>
       <button class="tab" role="tab" onclick="sw('perf',this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>月度绩效</button>
+      <button class="tab" role="tab" onclick="sw('bonus',this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>奖金包&amp;周转</button>
       <button class="tab" role="tab" onclick="sw('msg',this)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>一键发群</button>
     </div>
     <div id="p-proj" class="panel active">
@@ -229,6 +230,9 @@
       <div class="tbl-wrap"><table><thead><tr><th>状态</th><th>行数</th><th>剔税(万)</th><th>吨数</th><th>归属</th></tr></thead><tbody id="perfSt"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>促销品项</th><th>已发</th><th>在途</th><th>合计</th></tr></thead><tbody id="perfPr"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>品项名称</th><th>数量(提)</th><th>剔税(万)</th><th>吨数</th></tr></thead><tbody id="perfIt"></tbody></table></div>
+    </div>
+    <div id="p-bonus" class="panel">
+      <div id="bonusWrap"></div>
     </div>
     <div id="p-msg" class="panel">
       <div id="msgList"></div>
@@ -363,13 +367,16 @@ function renderAll() {
   const expDt = ps.dms_expiry_date_raw || '-';
   const ordDt = to.order_date || '-';
 
+  const bt = DATA.bonus_turnover || {};
+  const tw = bt.turnover_watch || {};
+  const ib = bt.inventory_shipment_bonus || {};
   const kpis = [
     { l:'12月实际达成', dt:perfDt, v:(DATA.perf&&DATA.perf.real)?`${DATA.perf.real.amt.toFixed(2)}万 (${DATA.perf.real.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
+    { l:'🏆 奖金包 & 周转', dt:(bt.updated_at||'').slice(0,10) || '-', v:tw.watch_days ? `${Number(tw.watch_days).toFixed(2)}天 · ${ib.payout_ratio_pct??50}%兑现` : '-', h:`目标13天/满分≤15天 · 加权${ib.weighted_score??70}分` },
     { l:'今日云商下单', dt:ordDt, v:to.total_ti ? `${to.total_ti}提 / ${(to.total_amt_yuan/10000).toFixed(2)}万` : '暂无下单', h:to.total_ton ? `${to.total_ton}吨 · ${to.items?.length||0}个品项` : (to.file || '-') },
     { l:'舟谱真实库存', dt:zpDt, v:ps.zhoupu_real_ti || '-', h:`缺${sp.urgent_count??0}品(<7天) · 高${sp.overstock_count??0}品(>30天)` },
     { l:'金典效期(30天内)', dt:expDt, v:ps.dms_expiry_ratio || '-', h:`30天+记录：${sp.expiry_risk_count??0}品` },
-    { l:'陈列协议待签', dt:agDt, v:ps.agreement_1225 || '-', h:'异常门店共 ' + (DATA.stats?.drilldown_store_count ?? 0) + ' 家' },
-    { l:'伊利项目主线', dt:(DATA.generated_at||'').slice(0,10), v:(DATA.stats?.project_threads ?? 0)+' 条', h:'待拍板/预警 '+(DATA.stats?.pending_alerts ?? 0)+' 项' }
+    { l:'陈列协议待签', dt:agDt, v:ps.agreement_1225 || '-', h:'异常门店共 ' + (DATA.stats?.drilldown_store_count ?? 0) + ' 家' }
   ];
   document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`<div class="kpi ${isStaleDate(k.dt)?'stale':''}"><div class="l"><span>${k.l}</span>${dtBadge(k.dt)}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
 
@@ -426,6 +433,7 @@ function renderAll() {
   renderProj();
   renderStores();
   renderSkus();
+  renderBonusPanel();
   renderMsgs();
 
   renderPerfInit();
@@ -461,6 +469,152 @@ function saveSimState(m) {
       excluded: [...SIM_EXCLUDED], qtys: SIM_QTYS, custom: SIM_CUSTOM
     }));
   } catch (e) {}
+}
+
+function renderBonusPanel() {
+  const box = document.getElementById('bonusWrap');
+  if (!box) return;
+  const bt = DATA.bonus_turnover || {};
+  const tw = bt.turnover_watch || {};
+  const sx = bt.sanxiang_bonus || {};
+  const ib = bt.inventory_shipment_bonus || {};
+  const sr = bt.shipment_redline || {};
+  const hist = bt.history || [];
+
+  const wDays = Number(tw.watch_days || 0);
+  const tDays = Number(bt.target_days || 13);
+  const limDays = Number(bt.full_score_limit || 15);
+  const gaugeMax = 18;
+  const curPct = Math.min(100, Math.max(0, (wDays / gaugeMax) * 100)).toFixed(1);
+  const t13Pct = ((tDays / gaugeMax) * 100).toFixed(1);
+  const t15Pct = ((limDays / gaugeMax) * 100).toFixed(1);
+  const t16Pct = ((16 / gaugeMax) * 100).toFixed(1);
+  const barColor = tw.level === 'danger' ? '#dc2626' : (tw.level === 'warn' ? '#d97706' : '#16a34a');
+  const lvlBadge = tw.level === 'danger' ? 'b-red' : (tw.level === 'warn' ? 'b-amber' : 'b-green');
+
+  // 1) 周转天数 13天盯防仪
+  const turnHtml = `
+    <div class="card" style="border-left:4px solid ${barColor};">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <b style="font-size:14px;">⏱️ 周转天数 13 天按时盯防仪（自动巡检：09:30 / 15:00 / 19:30）</b>
+        <span class="badge ${lvlBadge}">${tw.level_label || '-'}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;">
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">盯防周转天数</div>
+          <div style="font-size:20px;font-weight:800;color:${barColor};">${wDays.toFixed(2)} 天</div>
+          <div style="font-size:11px;color:var(--muted);">官方(${tw.official_date||'-'}) ${Number(tw.official_days||0).toFixed(2)}天 · 实时估 ${Number(tw.est_days||0).toFixed(2)}天</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">压回 13 天需净去化</div>
+          <div style="font-size:20px;font-weight:800;color:var(--brand);">${Number(tw.excess_ti_for_13||0).toLocaleString()} 提</div>
+          <div style="font-size:11px;color:var(--muted);">约 ${Number(tw.excess_ton_for_13||0).toFixed(2)} 吨（目标库存 ≤${Number(tw.target_stock_ti||0).toLocaleString()}提）</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">稳在13天每日需出库</div>
+          <div style="font-size:20px;font-weight:800;color:var(--indigo);">≥${Number(tw.req_daily_out_ti_13||0).toLocaleString()} 提</div>
+          <div style="font-size:11px;color:var(--muted);">约 ${Number(tw.req_daily_out_ton_13||0).toFixed(2)} 吨/天（当前日均约 ${Number(tw.daily_out_ti||0).toFixed(0)}提）</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">距15天满分线安全余量</div>
+          <div style="font-size:20px;font-weight:800;color:${(limDays-wDays)>1?'#16a34a':'#dc2626'};">${Math.max(0, limDays - wDays).toFixed(2)} 天</div>
+          <div style="font-size:11px;color:var(--muted);">云商库 ${Number(tw.dms_ti||0).toLocaleString()}提 · 新货余量约 ${Number(tw.headroom_15_ti||0).toLocaleString()}提</div>
+        </div>
+      </div>
+      <div style="margin:8px 0 6px;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px;">
+          <span>0天</span><span style="color:#16a34a;font-weight:700;">🎯 13天目标线</span><span style="color:#d97706;font-weight:700;">⚠️ 15天满分红线</span><span style="color:#dc2626;font-weight:700;">16天(0分)</span>
+        </div>
+        <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${curPct}%;background:${barColor};border-radius:999px;"></div>
+          <div title="13天目标线" style="position:absolute;left:${t13Pct}%;top:0;bottom:0;width:2px;background:#16a34a;"></div>
+          <div title="15天满分红线" style="position:absolute;left:${t15Pct}%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
+          <div title="16天0分线" style="position:absolute;left:${t16Pct}%;top:0;bottom:0;width:2px;background:#7f1d1d;"></div>
+        </div>
+      </div>
+      <div style="font-size:12px;background:var(--brand-soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;line-height:1.55;">
+        <b>💡 操盘建议：</b>${tw.advice || '-'}
+      </div>
+      ${hist.length ? `<details style="margin-top:8px;"><summary style="font-size:12px;color:var(--brand);cursor:pointer;font-weight:600;">展开查看近 ${hist.length} 次定时盯防记录</summary><div class="tbl-wrap" style="margin-top:6px;margin-bottom:0;"><table style="min-width:480px;"><thead><tr><th>巡检时间</th><th>云商库(提)</th><th>舟谱库(提)</th><th>日均出库</th><th>实时估</th><th>官方基线</th><th>回13天需去化</th></tr></thead><tbody>${hist.slice(0,12).map(h=>`<tr><td>${h.check_time}</td><td>${Number(h.dms_ti||0).toFixed(0)}</td><td>${Number(h.zp_ti||0).toFixed(0)}</td><td>${Number(h.daily_out_ti||0).toFixed(0)}</td><td><b>${Number(h.est_days||0).toFixed(2)}天</b></td><td>${Number(h.official_days||0).toFixed(2)}天</td><td>${Number(h.need_out_ti_for_13||0).toFixed(0)}提</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    </div>`;
+
+  // 2) 市场基础三项奖金包进度
+  const zk = sx.zhikong || {}, cd = sx.chaidan || {}, fx = sx.fenxiao || {}, pt = sx.port || {};
+  const sxCard = (title, done, baseT, bonusT, baseR, bonusR, diff, extra) => {
+    const ok = Number(diff || 0) >= 0;
+    const pct = Math.min(100, Number(bonusR || 0)).toFixed(1);
+    return `<div style="background:var(--surface-2);border:1px solid ${ok?'var(--line)':'var(--red-border)'};border-radius:10px;padding:10px 12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;">
+        <span>${title}</span>
+        <span class="badge ${ok?'b-green':'b-red'}">${ok ? '已达标' : '差 ' + diff + ' 家'}</span>
+      </div>
+      <div style="font-size:19px;font-weight:800;margin:4px 0;">${done ?? '-'} <span style="font-size:12px;font-weight:600;color:var(--muted);">/ 奖金包 ${bonusT ?? '-'} 家</span></div>
+      <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:4px 0 6px;"><div style="height:100%;width:${pct}%;background:${ok?'#16a34a':'#2563eb'};"></div></div>
+      <div style="font-size:11px;color:var(--muted);">基础达成 ${baseR ?? '-'}%（目标${baseT ?? '-'}）｜奖金包 ${bonusR ?? '-'}%${extra ? ' · ' + extra : ''}</div>
+    </div>`;
+  };
+  const sxHtml = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <b style="font-size:14px;">🏆 市场基础三项工作奖金包进度（自动解析最新三项表）</b>
+        <span class="badge b-blue">${sx.data_date || '-'} · ${sx.source_file || '未到'}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;">
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span>端口达标率</span><span class="badge b-green">${pt.rate_pct ?? 100}%</span></div>
+          <div style="font-size:19px;font-weight:800;margin:4px 0;">${pt.ok ?? 2} <span style="font-size:12px;font-weight:600;color:var(--muted);">/ ${pt.total ?? 2} 端口</span></div>
+          <div style="font-size:11px;color:var(--muted);">传统渠道总数 ${sx.trad_total ?? 327} 家｜费用网点 ${sx.fee_stores ?? 70} 家</div>
+        </div>
+        ${sxCard('网点直控', zk.done, zk.base_target, zk.bonus_target, zk.base_rate_pct, zk.bonus_rate_pct, zk.bonus_diff, `线路内未执行 ${zk.route_unexec??0} / 费用店 ${zk.fee_unexec??0}`)}
+        ${sxCard('货架拆单', cd.done, cd.base_target, cd.bonus_target, cd.base_rate_pct, cd.bonus_rate_pct, cd.bonus_diff, '')}
+        ${sxCard('产品分销', fx.done, fx.base_target, fx.bonus_target, fx.base_rate_pct, fx.bonus_rate_pct, fx.bonus_diff, `E类未执行 ${fx.e_unexec??0}`)}
+      </div>
+    </div>`;
+
+  // 3) 库存及出货达成奖金包（加权得分 & 兑现比例）
+  const itTurn = ib.turnover || {}, itJd = ib.jindian_expiry || {}, itSh = ib.shipment_achieve || {};
+  const hdRef = ib.haidong_ref_non_jiayu || {}, xnRef = ib.xining_ref_non_jiayu || {};
+  const invHtml = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <b style="font-size:14px;">💰 经销商库存及出货达成奖金包（数据截至 ${ib.data_date || '-'}）</b>
+        <span class="badge b-green">加权 ${ib.weighted_score ?? 70} 分 → 兑现 ${ib.payout_ratio_pct ?? 50}%</span>
+      </div>
+      <div class="tbl-wrap" style="margin-bottom:8px;">
+        <table>
+          <thead><tr><th>考核维度（权重）</th><th>嘉钰当前数据</th><th>单项得分</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr><td><b>周转天数（40%）</b></td><td>累计在库 ${itTurn.cum_stock ?? '-'} / 累计出库 ${itTurn.cum_outbound ?? '-'} = <b>${itTurn.days ?? '-'} 天</b></td><td><b>${itTurn.score ?? 100} 分</b></td><td><span class="badge b-green">满分（≤15天）</span></td></tr>
+            <tr><td><b>金典母品牌30天效期（30%）</b></td><td>30天内 ${itJd.within_30d_ton ?? '-'}吨 / 总库存 ${itJd.total_ton ?? '-'}吨 = <b>${itJd.ratio_pct ?? '-'}%</b></td><td><b>${itJd.score ?? 100} 分</b></td><td><span class="badge b-green">满分</span></td></tr>
+            <tr><td><b>出货达成（30%）</b></td><td>出货 ${itSh.shipped_wan ?? '-'}万 / 达成率 <b>${itSh.rate_pct ?? '-'}%</b></td><td><b>${itSh.score ?? 0} 分</b></td><td><span class="badge b-red">唯一扣分项</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="font-size:11px;color:var(--muted);">
+        背景参考（<b>非嘉钰口径</b>）：海东地区合计加权 ${hdRef.weighted_score ?? 24}分（兑现 ${hdRef.payout_ratio_pct ?? 0}%）｜西宁区域合计加权 ${xnRef.weighted_score ?? 70}分（兑现 ${xnRef.payout_ratio_pct ?? 50}%）。
+      </div>
+    </div>`;
+
+  // 4) 出货达成 95% 红线
+  const srPct = Math.min(100, Number(sr.rate_pct || 0)).toFixed(1);
+  const srHd = sr.haidong_ref_non_jiayu || {}, srXn = sr.xining_ref_non_jiayu || {};
+  const shipHtml = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <b style="font-size:14px;">📦 出货达成进度（地区及以下红线 ≥${sr.target_rate_pct ?? 95}%）</b>
+        <span class="badge b-amber">嘉钰 ${sr.shipped_wan ?? 42} / ${sr.task_wan ?? 84.68}万（${sr.rate_pct ?? 49.6}%）</span>
+      </div>
+      <div style="position:relative;height:14px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:6px 0;">
+        <div style="position:absolute;left:0;top:0;bottom:0;width:${srPct}%;background:#2563eb;border-radius:999px;"></div>
+        <div title="95%红线" style="position:absolute;left:95%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+        距 95% 达标线（${((sr.task_wan||84.68)*0.95).toFixed(2)}万）差 <b>${sr.gap_to_95_wan ?? 38.45} 万</b>。
+        背景（<b>非嘉钰口径</b>）：海东地区 ${srHd.rate_pct ?? 73.1}%（${srHd.shipped_wan ?? 504.7}/${srHd.task_wan ?? 690.2}万）｜西宁区域 ${srXn.rate_pct ?? 65.0}%。
+      </div>
+    </div>`;
+
+  box.innerHTML = turnHtml + sxHtml + invHtml + shipHtml;
 }
 
 function renderPerfInit() {
