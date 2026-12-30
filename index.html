@@ -374,8 +374,10 @@ function renderAll() {
   const bt = DATA.bonus_turnover || {};
   const tw = bt.turnover_watch || {};
   const ib = bt.inventory_shipment_bonus || {};
+  const srTop = bt.shipment_redline || {};
   const kpis = [
     { l:'12月实际达成', dt:perfDt, v:(DATA.perf&&DATA.perf.real)?`${DATA.perf.real.amt.toFixed(2)}万 (${DATA.perf.real.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
+    { l:'📦 云商出库达成', dt:(srTop.live_updated_at||'').slice(0,10) || '-', v:srTop.live_ys_wan ? `${Number(srTop.live_ys_wan).toFixed(2)}万 (${Number(srTop.live_ys_rate_pct).toFixed(1)}%)` : `${srTop.shipped_wan??42}万 (${srTop.rate_pct??49.6}%)`, h:srTop.live_hq_est_wan ? `折总部口径约 ${Number(srTop.live_hq_est_wan).toFixed(1)}万 (${Number(srTop.live_hq_est_rate_pct).toFixed(1)}%) · ${Number(srTop.live_ys_qty||0).toLocaleString()}提` : '含常配+日配(云商实出)' },
     { l:'🏆 奖金包 & 周转', dt:(bt.updated_at||'').slice(0,10) || '-', v:tw.watch_days ? `${Number(tw.watch_days).toFixed(2)}天 · ${ib.payout_ratio_pct??50}%兑现` : '-', h:`目标13天/满分≤15天 · 加权${ib.weighted_score??70}分` },
     { l:'今日云商下单', dt:ordDt, v:to.total_ti ? `${to.total_ti}提 / ${(to.total_amt_yuan/10000).toFixed(2)}万` : '暂无下单', h:to.total_ton ? `${to.total_ton}吨 · ${to.items?.length||0}个品项` : (to.file || '-') },
     { l:'舟谱真实库存', dt:zpDt, v:ps.zhoupu_real_ti || '-', h:`缺${sp.urgent_count??0}品(<7天) · 高${sp.overstock_count??0}品(>30天)` },
@@ -600,22 +602,42 @@ function renderBonusPanel() {
       </div>
     </div>`;
 
-  // 4) 出货达成 95% 红线
+  // 4) 出货达成 95% 红线（接入云商实时出库数据）
   const srPct = Math.min(100, Number(sr.rate_pct || 0)).toFixed(1);
+  const ysPct = Math.min(100, Number(sr.live_ys_rate_pct || sr.rate_pct || 0)).toFixed(1);
+  const hqPct = Math.min(100, Number(sr.live_hq_est_rate_pct || sr.rate_pct || 0)).toFixed(1);
   const srHd = sr.haidong_ref_non_jiayu || {}, srXn = sr.xining_ref_non_jiayu || {};
   const shipHtml = `
-    <div class="card">
+    <div class="card" style="border-left:4px solid #2563eb;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <b style="font-size:14px;">📦 出货达成进度（常配 + 日配全品类｜地区及以下红线 ≥${sr.target_rate_pct ?? 95}%）</b>
-        <span class="badge b-amber">嘉钰 ${sr.shipped_wan ?? 42} / ${sr.task_wan ?? 84.68}万（${sr.rate_pct ?? 49.6}%）</span>
+        <b style="font-size:14px;">📦 云商出库达成进度（常配 + 日配全品类｜地区及以下红线 ≥${sr.target_rate_pct ?? 95}%）</b>
+        <span class="badge b-blue">实时 ${sr.live_ys_wan ?? sr.shipped_wan ?? 42}万（${sr.live_ys_rate_pct ?? sr.rate_pct ?? 49.6}%）</span>
       </div>
-      <div style="position:relative;height:14px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:6px 0;">
-        <div style="position:absolute;left:0;top:0;bottom:0;width:${srPct}%;background:#2563eb;border-radius:999px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;">
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">云商实时累计出库（销售价）</div>
+          <div style="font-size:19px;font-weight:800;color:var(--brand);">${Number(sr.live_ys_wan||0).toFixed(2)} 万</div>
+          <div style="font-size:11px;color:var(--muted);">达成 <b>${Number(sr.live_ys_rate_pct||0).toFixed(2)}%</b> · ${Number(sr.live_ys_qty||0).toLocaleString()}提 / ${sr.live_ys_stores||0}店</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">折总部出货口径（到岸剔税）</div>
+          <div style="font-size:19px;font-weight:800;color:var(--indigo);">约 ${Number(sr.live_hq_est_wan||0).toFixed(2)} 万</div>
+          <div style="font-size:11px;color:var(--muted);">达成 <b>${Number(sr.live_hq_est_rate_pct||0).toFixed(1)}%</b> · 距95%线差 ${Number(sr.live_gap_to_95_hq_wan||0).toFixed(2)}万</div>
+        </div>
+        <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
+          <div style="font-size:11px;color:var(--muted);">官方群图基线（12-28）</div>
+          <div style="font-size:19px;font-weight:800;color:var(--ink);">${sr.shipped_wan ?? 42} 万</div>
+          <div style="font-size:11px;color:var(--muted);">达成 ${sr.rate_pct ?? 49.6}% · 任务 ${sr.task_wan ?? 84.68}万</div>
+        </div>
+      </div>
+      <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:6px 0;">
+        <div title="云商销售价达成" style="position:absolute;left:0;top:0;bottom:0;width:${ysPct}%;background:#93c5fd;border-radius:999px;"></div>
+        <div title="折总部到岸口径" style="position:absolute;left:0;top:0;bottom:0;width:${hqPct}%;background:#2563eb;border-radius:999px;"></div>
         <div title="95%红线" style="position:absolute;left:95%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
       </div>
-      <div style="font-size:12px;color:var(--muted);margin-top:4px;">
-        距 95% 达标线（${((sr.task_wan||84.68)*0.95).toFixed(2)}万）差 <b>${sr.gap_to_95_wan ?? 38.45} 万</b>。
-        背景（<b>非嘉钰口径</b>）：海东地区 ${srHd.rate_pct ?? 73.1}%（${srHd.shipped_wan ?? 504.7}/${srHd.task_wan ?? 690.2}万）｜西宁区域 ${srXn.rate_pct ?? 65.0}%。
+      <div style="font-size:11px;color:var(--muted);margin-top:5px;">
+        同步时间：${sr.live_updated_at || '-'} ｜ 深蓝=折总部出货口径(${hqPct}%)，浅蓝=云商销售价(${ysPct}%)，红线=95%(${((sr.task_wan||84.68)*0.95).toFixed(2)}万)。
+        背景（<b>非嘉钰口径</b>）：海东地区 ${srHd.rate_pct ?? 73.1}%｜西宁区域 ${srXn.rate_pct ?? 65.0}%。
       </div>
     </div>`;
 
