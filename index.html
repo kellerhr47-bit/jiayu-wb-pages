@@ -103,7 +103,7 @@
       <button class="tab active" onclick="sw('proj',this)">📋 日常项目</button>
       <button class="tab" onclick="sw('store',this)">🏪 门店下钻</button>
       <button class="tab" onclick="sw('psi',this)">📦 进销存预警</button>
-      <button class="tab" onclick="sw('perf',this)">📈 12月绩效</button>
+      <button class="tab" onclick="sw('perf',this)">📈 月度绩效</button>
       <button class="tab" onclick="sw('msg',this)">💬 一键发群</button>
     </div>
     <div id="p-proj" class="panel active">
@@ -114,6 +114,7 @@
       <input class="search" id="stBox" placeholder="搜索门店名称、编码或业务员（如 星存强）..." oninput="renderStores()">
       <div class="chips" id="stChips">
         <button class="chip active" onclick="setStTag('全部',this)">全部</button>
+        <button class="chip" onclick="setStTag('准入风险',this)">🚨 准入风险</button>
         <button class="chip" onclick="setStTag('陈列未签',this)">陈列未签</button>
         <button class="chip" onclick="setStTag('日配欠缺',this)">日配欠缺</button>
         <button class="chip" onclick="setStTag('三项不合格',this)">三项不合格</button>
@@ -127,15 +128,19 @@
       <input class="search" id="skuBox" placeholder="搜索SKU品名或编码..." oninput="renderSkus()">
       <div class="chips" id="skuChips">
         <button class="chip active" onclick="setSkuFilter('全部',this)">全部SKU</button>
+        <button class="chip" onclick="setSkuFilter('云商虚高',this)">云商虚高(优先出库)</button>
+        <button class="chip" onclick="setSkuFilter('逼近底线',this)">逼近底线(防断货)</button>
         <button class="chip" onclick="setSkuFilter('急需补货',this)">急需补货(&lt;7天)</button>
         <button class="chip" onclick="setSkuFilter('库存偏高',this)">库存偏高(&gt;30天)</button>
         <button class="chip" onclick="setSkuFilter('效期预警',this)">效期预警(30天+)</button>
       </div>
-      <div class="tbl-wrap"><table><thead><tr><th>SKU名称</th><th>在库(提)</th><th>近期下单</th><th>日均(估)</th><th>可销天数</th><th>状态</th></tr></thead><tbody id="topStk"></tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>SKU名称</th><th>舟谱(提)</th><th>云商(提)</th><th>差额(云−舟)</th><th>守底线可出</th><th>可销天</th><th>状态</th></tr></thead><tbody id="topStk"></tbody></table></div>
     </div>
     <div id="p-perf" class="panel">
+      <div class="chips" id="perfMonthBar" style="margin-bottom:10px;"></div>
       <div class="kpi-grid" id="perfKpis"></div>
       <div class="card" id="perfTrendBox"></div>
+      <div class="card" id="perfSimCard" style="border-left:4px solid var(--brand);background:#f8fafc;"></div>
       <div class="tbl-wrap"><table><thead><tr><th>状态</th><th>行数</th><th>剔税(万)</th><th>吨数</th><th>归属</th></tr></thead><tbody id="perfSt"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>促销品项</th><th>已发</th><th>在途</th><th>合计</th></tr></thead><tbody id="perfPr"></tbody></table></div>
       <div class="tbl-wrap"><table><thead><tr><th>品项名称</th><th>数量(提)</th><th>剔税(万)</th><th>吨数</th></tr></thead><tbody id="perfIt"></tbody></table></div>
@@ -342,57 +347,265 @@ function renderAll() {
   renderSkus();
   renderMsgs();
 
-  if (DATA.perf && DATA.perf.meta) {
-    const pm = DATA.perf.meta, pk = DATA.perf.kanban || {}, pr = DATA.perf.real || pk, pe = DATA.perf.eff || pr, pt = DATA.perf_trend || {};
-    const taskWan = Number(pm.task || 0);
-    const task80 = taskWan * 0.8;
-    const realAmt = Number(pr.amt || 0), realRate = Number(pr.rate || 0);
-    const effAmt = Number(pe.amt || 0), effRate = Number(pe.rate || 0);
-    const kbAmt = Number(pk.amt || 0), kbRate = Number(pk.rate || 0);
-    const gap80Real = Math.max(0, task80 - realAmt);
-    const gap80Eff = Math.max(0, task80 - effAmt);
-    const tonOrIncl = pm.task_ton != null ? `${Number(pm.task_ton).toFixed(2)}吨` : `含税${Number(pm.task_incl||0).toFixed(2)}万`;
-    document.getElementById('perfKpis').innerHTML = [
-      { l:'12月任务额', v:taskWan.toFixed(2)+'万', h:`${tonOrIncl} · 截至${pm.data_day||'-'} · 剩${pt.remaining_days??'-'}天` },
-      { l:'纯签收关单', v:kbAmt.toFixed(2)+'万', h:`${kbRate.toFixed(2)}% · 差任务${Number(pk.gap||0).toFixed(2)}万` },
-      { l:'实际达成(含发运/登记)', v:realAmt.toFixed(2)+'万', h:`${realRate.toFixed(2)}% · 日均需${pt.real_daily_needed??pt.kanban_daily_needed??'-'}万 · 距80%${gap80Real>0?'差'+gap80Real.toFixed(2)+'万':'已达标'}` },
-      { l:'有效达成(含已输入)', v:effAmt.toFixed(2)+'万', h:`${effRate.toFixed(2)}% · 日均需${pt.eff_daily_needed??'-'}万 · 距80%${gap80Eff>0?'差'+gap80Eff.toFixed(2)+'万':'已达标'}` }
-    ].map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
-
-    const series = pt.daily_series || [];
-    const maxAmt = Math.max(1, ...series.map(s => Number(s.amt || 0)));
-    const pRealW = Math.min(100, realRate).toFixed(1);
-    const pEffW = Math.min(100, effRate).toFixed(1);
-    const progHtml = `
-      <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
-          <b>🎯 达成进度总览（80% 线 = ${task80.toFixed(2)}万）</b>
-          <span style="color:var(--muted);">实际 ${realRate.toFixed(2)}% ｜ 有效 ${effRate.toFixed(2)}%</span>
-        </div>
-        <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-          <div style="position:absolute;left:0;top:0;bottom:0;width:${pEffW}%;background:#93c5fd;border-radius:999px;"></div>
-          <div style="position:absolute;left:0;top:0;bottom:0;width:${pRealW}%;background:#2563eb;border-radius:999px;"></div>
-          <div title="80%线" style="position:absolute;left:80%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
-        </div>
-        <div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:5px;flex-wrap:wrap;">
-          <span><i style="display:inline-block;width:10px;height:10px;background:#2563eb;border-radius:2px;margin-right:4px;"></i>实际达成 ${realAmt.toFixed(2)}万</span>
-          <span><i style="display:inline-block;width:10px;height:10px;background:#93c5fd;border-radius:2px;margin-right:4px;"></i>已输入增量 ${(effAmt-realAmt).toFixed(2)}万</span>
-          <span><i style="display:inline-block;width:2px;height:10px;background:#dc2626;margin-right:4px;vertical-align:middle;"></i>80% 线 (${task80.toFixed(2)}万)</span>
-        </div>
-      </div>`;
-    document.getElementById('perfTrendBox').innerHTML = progHtml + `<div style="font-weight:700;margin-bottom:8px;">📊 近期每日达成趋势（近 ${series.length} 天）</div>` +
-      (series.length ? series.map(s => `<div class="bar-row"><span style="width:42px;color:var(--muted)">${s.date}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, (Number(s.amt||0)/maxAmt)*100).toFixed(1)}%"></div></div><span style="width:58px;text-align:right;font-weight:600">${Number(s.amt||0).toFixed(1)}万</span></div>`).join('') : '<div style="color:var(--muted);font-size:12px;">暂无日趋势明细</div>');
-
-    document.getElementById('perfSt').innerHTML = (DATA.perf.status||[]).map(s=>`<tr><td><b>${s.status}</b></td><td>${s.rows}</td><td><b>${Number(s.amt||0).toFixed(2)}</b></td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_real?'<span class="badge b-green">实际+有效</span>':(s.in_eff?'<span class="badge b-blue">有效(已输入)</span>':'<span class="badge">剔除</span>')}</td></tr>`).join('');
-    document.getElementById('perfPr').innerHTML = (DATA.perf.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td><b>${p.total}</b></td></tr>`).join('');
-    document.getElementById('perfIt').innerHTML = (DATA.perf.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc||i.name||'-'}</td><td>${i.qty||0}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
-  }
+  renderPerfInit();
   document.getElementById('psiTbl').innerHTML = [
     ['舟谱真实库存', `${ps.zhoupu_real_ti || '-'} · 成本 ${ps.zhoupu_real_cost || '-'}`, `✅ ${sp.latest_zp_date || '-'}`],
-    ['云商DMS库存', ps.dms_storage_ti || '-', `✅ ${sp.latest_dms_date || '-'}`],
+    ['云商DMS库存', `${ps.dms_storage_ti || '-'} · 虚高 ${sp.dms_over_count||0} 品 / 逼近底线 ${sp.near_floor_count||0} 品`, `✅ ${sp.latest_dms_date || '-'}`],
     ['金典效期比例', ps.dms_expiry_ratio || '-', '✅ 30天+监控'],
     ['最近下单表', sp.latest_order_file || '-', '✅ 嘉钰口径']
   ].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+}
+
+let PERF_MONTH = '';
+let SIM_EXCLUDED = new Set();
+let SIM_QTYS = {};
+let SIM_CUSTOM = { price: '', tax: 9, qty: '' };
+
+function getSimStorageKey(m) { return 'jiayu_perf_sim_' + (m || 'cur'); }
+function loadSimState(m) {
+  SIM_EXCLUDED = new Set(); SIM_QTYS = {}; SIM_CUSTOM = { price: '', tax: 9, qty: '' };
+  try {
+    const raw = localStorage.getItem(getSimStorageKey(m));
+    if (raw) {
+      const obj = JSON.parse(raw);
+      (obj.excluded || []).forEach(id => SIM_EXCLUDED.add(id));
+      SIM_QTYS = obj.qtys || {};
+      if (obj.custom) SIM_CUSTOM = Object.assign(SIM_CUSTOM, obj.custom);
+    }
+  } catch (e) {}
+}
+function saveSimState(m) {
+  try {
+    localStorage.setItem(getSimStorageKey(m), JSON.stringify({
+      excluded: [...SIM_EXCLUDED], qtys: SIM_QTYS, custom: SIM_CUSTOM
+    }));
+  } catch (e) {}
+}
+
+function renderPerfInit() {
+  const monthsObj = DATA.perf_months || {};
+  const keys = Object.keys(monthsObj).sort().reverse();
+  const cur = DATA.current_month || (DATA.perf && DATA.perf.meta && DATA.perf.meta.month) || keys[0] || '';
+  PERF_MONTH = monthsObj[cur] ? cur : (keys[0] || '');
+  renderPerfMonthBar(keys);
+  loadSimState(PERF_MONTH);
+  renderPerfPanel();
+}
+
+function renderPerfMonthBar(keys) {
+  const bar = document.getElementById('perfMonthBar');
+  if (!bar) return;
+  if (!keys.length) { bar.innerHTML = ''; return; }
+  bar.innerHTML = keys.map(m => {
+    const label = m === (DATA.current_month || '') ? `${m}（当月）` : `${m}（归档/规划）`;
+    return `<button class="chip ${m===PERF_MONTH?'active':''}" onclick="switchPerfMonth('${m}')">${label}</button>`;
+  }).join('');
+}
+
+function switchPerfMonth(m) {
+  PERF_MONTH = m;
+  renderPerfMonthBar(Object.keys(DATA.perf_months || {}).sort().reverse());
+  loadSimState(m);
+  renderPerfPanel();
+}
+
+function getActivePerfPack() {
+  const monthsObj = DATA.perf_months || {};
+  if (PERF_MONTH && monthsObj[PERF_MONTH]) return monthsObj[PERF_MONTH];
+  return { month: PERF_MONTH, perf: DATA.perf || {}, perf_trend: DATA.perf_trend || {}, unclosed: DATA.perf_unclosed || [] };
+}
+
+function renderPerfPanel() {
+  const pack = getActivePerfPack();
+  const P = pack.perf || {};
+  if (!P.meta) {
+    document.getElementById('perfKpis').innerHTML = '<div class="card">暂无该月绩效数据</div>';
+    return;
+  }
+  const pm = P.meta, pk = P.kanban || {}, pr = P.real || pk, pe = P.eff || pr, pt = pack.perf_trend || {};
+  const taskWan = Number(pm.task || 0);
+  const task80 = taskWan * 0.8;
+  const realAmt = Number(pr.amt || 0), realRate = Number(pr.rate || 0);
+  const effAmt = Number(pe.amt || 0), effRate = Number(pe.rate || 0);
+  const kbAmt = Number(pk.amt || 0), kbRate = Number(pk.rate || 0);
+  const gap80Real = Math.max(0, task80 - realAmt);
+  const gap80Eff = Math.max(0, task80 - effAmt);
+  const tonOrIncl = pm.task_ton != null ? `${Number(pm.task_ton).toFixed(2)}吨` : `含税${Number(pm.task_incl||0).toFixed(2)}万`;
+  const mTitle = (pm.month || PERF_MONTH || '').slice(5) ? `${Number((pm.month||PERF_MONTH).slice(5))}月` : '当月';
+
+  document.getElementById('perfKpis').innerHTML = [
+    { l:`${mTitle}任务额`, v:taskWan.toFixed(2)+'万', h:`${tonOrIncl} · 截至${pm.data_day||'-'} · 剩${pt.remaining_days??'-'}天` },
+    { l:'纯签收关单', v:kbAmt.toFixed(2)+'万', h:`${kbRate.toFixed(2)}% · 差任务${Number(pk.gap||0).toFixed(2)}万` },
+    { l:'实际达成(含发运/登记)', v:realAmt.toFixed(2)+'万', h:`${realRate.toFixed(2)}% · 日均需${pt.real_daily_needed??pt.kanban_daily_needed??'-'}万 · 距80%${gap80Real>0?'差'+gap80Real.toFixed(2)+'万':'已达标'}` },
+    { l:'有效达成(含已输入)', v:effAmt.toFixed(2)+'万', h:`${effRate.toFixed(2)}% · 日均需${pt.eff_daily_needed??'-'}万 · 距80%${gap80Eff>0?'差'+gap80Eff.toFixed(2)+'万':'已达标'}` }
+  ].map(k=>`<div class="kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div><div class="h">${k.h}</div></div>`).join('');
+
+  const series = pt.daily_series || [];
+  const maxAmt = Math.max(1, ...series.map(s => Number(s.amt || 0)));
+  const pRealW = Math.min(100, realRate).toFixed(1);
+  const pEffW = Math.min(100, effRate).toFixed(1);
+  const progHtml = `
+    <div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
+        <b>🎯 ${mTitle}达成进度总览（80% 线 = ${task80.toFixed(2)}万）</b>
+        <span style="color:var(--muted);">实际 ${realRate.toFixed(2)}% ｜ 有效 ${effRate.toFixed(2)}%</span>
+      </div>
+      <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+        <div style="position:absolute;left:0;top:0;bottom:0;width:${pEffW}%;background:#93c5fd;border-radius:999px;"></div>
+        <div style="position:absolute;left:0;top:0;bottom:0;width:${pRealW}%;background:#2563eb;border-radius:999px;"></div>
+        <div title="80%线" style="position:absolute;left:80%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
+      </div>
+      <div style="display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:5px;flex-wrap:wrap;">
+        <span><i style="display:inline-block;width:10px;height:10px;background:#2563eb;border-radius:2px;margin-right:4px;"></i>实际达成 ${realAmt.toFixed(2)}万</span>
+        <span><i style="display:inline-block;width:10px;height:10px;background:#93c5fd;border-radius:2px;margin-right:4px;"></i>已输入增量 ${(effAmt-realAmt).toFixed(2)}万</span>
+        <span><i style="display:inline-block;width:2px;height:10px;background:#dc2626;margin-right:4px;vertical-align:middle;"></i>80% 线 (${task80.toFixed(2)}万)</span>
+      </div>
+    </div>`;
+  document.getElementById('perfTrendBox').innerHTML = progHtml + `<div style="font-weight:700;margin-bottom:8px;">📊 近期每日达成趋势（近 ${series.length} 天）</div>` +
+    (series.length ? series.map(s => `<div class="bar-row"><span style="width:42px;color:var(--muted)">${s.date}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, (Number(s.amt||0)/maxAmt)*100).toFixed(1)}%"></div></div><span style="width:58px;text-align:right;font-weight:600">${Number(s.amt||0).toFixed(1)}万</span></div>`).join('') : '<div style="color:var(--muted);font-size:12px;">暂无日趋势明细</div>');
+
+  renderPerfSim();
+
+  document.getElementById('perfSt').innerHTML = (P.status||[]).map(s=>`<tr><td><b>${s.status}</b></td><td>${s.rows}</td><td><b>${Number(s.amt||0).toFixed(2)}</b></td><td>${Number(s.net||0).toFixed(2)}</td><td>${s.in_real?'<span class="badge b-green">实际+有效</span>':(s.in_eff?'<span class="badge b-blue">有效(已输入)</span>':'<span class="badge">剔除</span>')}</td></tr>`).join('');
+  document.getElementById('perfPr').innerHTML = (P.promo||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.shipped}</td><td>${p.onway}</td><td><b>${p.total}</b></td></tr>`).join('');
+  document.getElementById('perfIt').innerHTML = (P.items||[]).slice(0,25).map(i=>`<tr><td>${i.matdesc||i.name||'-'}</td><td>${i.qty||0}</td><td><b>${Number(i.amt||0).toFixed(2)}</b></td><td>${Number(i.net||0).toFixed(2)}</td></tr>`).join('');
+}
+
+function renderPerfSim() {
+  const box = document.getElementById('perfSimCard');
+  if (!box) return;
+  const pack = getActivePerfPack();
+  const P = pack.perf || {};
+  const pm = P.meta || {}, pr = P.real || P.kanban || {}, pe = P.eff || pr;
+  const unclosed = pack.unclosed || [];
+  const presets = DATA.sim_presets || [];
+
+  const uncHtml = unclosed.length ? unclosed.map(u => {
+    const chk = !SIM_EXCLUDED.has(u.id);
+    return `<label style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:${chk?'#fff':'#fef2f2'};border:1px solid ${chk?'#e2e8f0':'#fecaca'};border-radius:8px;font-size:12px;cursor:pointer;">
+      <input type="checkbox" ${chk?'checked':''} onchange="toggleSimOrder('${u.id}',this.checked)">
+      <span class="badge ${u.in_real?'b-green':'b-blue'}" style="margin:0;">${u.status}</span>
+      <span style="flex:1;${chk?'':'text-decoration:line-through;color:#94a3b8;'}">${u.name} ×<b>${u.qty}</b></span>
+      <span style="font-weight:700;color:${chk?'#0f172a':'#dc2626'};">${u.ex_wan.toFixed(2)}万</span>
+    </label>`;
+  }).join('') : '<div style="font-size:12px;color:var(--muted);">当前无未关闭订单</div>';
+
+  const preHtml = presets.map((p, idx) => {
+    const val = SIM_QTYS[idx] || '';
+    return `<div style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:5px 8px;font-size:12px;">
+      <span style="flex:1;"><b>${p.short}</b> <span style="color:var(--muted);font-size:11px;">￥${p.list_price}/${p.tax}%</span></span>
+      <input type="number" min="0" inputmode="numeric" placeholder="件数" value="${val}" oninput="setSimQty(${idx},this.value)" style="width:68px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;text-align:right;font-size:12px;">
+    </div>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+      <b style="font-size:13px;color:var(--brand);">🧮 绩效剔单 &amp; 补单模拟器（实时算 80% / 100% 含税差口）</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="chip" onclick="simExcludeXianhuo()" style="font-size:11px;padding:3px 9px;">一键剔除鲜活</button>
+        <button class="chip" onclick="simResetAll()" style="font-size:11px;padding:3px 9px;">恢复重置</button>
+      </div>
+    </div>
+    <div id="perfSimResult" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.6;"></div>
+    <details open style="margin-bottom:8px;">
+      <summary style="font-size:12px;font-weight:700;cursor:pointer;color:#334155;margin-bottom:6px;">① 勾选保留/剔除未关闭订单（共 ${unclosed.length} 行，取消勾选即剔除）</summary>
+      <div style="display:flex;flex-direction:column;gap:5px;margin-top:6px;">${uncHtml}</div>
+    </details>
+    <details open>
+      <summary style="font-size:12px;font-weight:700;cursor:pointer;color:#334155;margin-bottom:6px;">② 输入计划补单件数（自动按价目表价折不含税）</summary>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px;margin-top:6px;">${preHtml}</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px;background:#fff;border:1px dashed #cbd5e1;border-radius:8px;padding:6px 8px;font-size:12px;">
+        <b>自定义补录：</b>
+        <input type="number" step="0.01" placeholder="含税单价" value="${SIM_CUSTOM.price}" oninput="setSimCustom('price',this.value)" style="width:76px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+        <select onchange="setSimCustom('tax',this.value)" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+          <option value="9" ${Number(SIM_CUSTOM.tax)===9?'selected':''}>9%税(纯奶)</option>
+          <option value="13" ${Number(SIM_CUSTOM.tax)===13?'selected':''}>13%税(酸奶)</option>
+        </select>
+        <input type="number" min="0" placeholder="件数" value="${SIM_CUSTOM.qty}" oninput="setSimCustom('qty',this.value)" style="width:68px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;">
+      </div>
+    </details>
+  `;
+  recalcPerfSim();
+}
+
+function toggleSimOrder(id, checked) {
+  if (checked) SIM_EXCLUDED.delete(id); else SIM_EXCLUDED.add(id);
+  saveSimState(PERF_MONTH);
+  renderPerfSim();
+}
+function simExcludeXianhuo() {
+  const unclosed = getActivePerfPack().unclosed || [];
+  unclosed.forEach(u => { if (u.is_xianhuo) SIM_EXCLUDED.add(u.id); });
+  saveSimState(PERF_MONTH);
+  renderPerfSim();
+}
+function simResetAll() {
+  SIM_EXCLUDED = new Set(); SIM_QTYS = {}; SIM_CUSTOM = { price: '', tax: 9, qty: '' };
+  saveSimState(PERF_MONTH);
+  renderPerfSim();
+}
+function setSimQty(idx, val) {
+  const n = Number(val || 0);
+  if (n > 0) SIM_QTYS[idx] = n; else delete SIM_QTYS[idx];
+  saveSimState(PERF_MONTH);
+  recalcPerfSim();
+}
+function setSimCustom(k, val) {
+  SIM_CUSTOM[k] = val;
+  saveSimState(PERF_MONTH);
+  recalcPerfSim();
+}
+function recalcPerfSim() {
+  const el = document.getElementById('perfSimResult');
+  if (!el) return;
+  const pack = getActivePerfPack();
+  const P = pack.perf || {}, pm = P.meta || {}, pr = P.real || P.kanban || {}, pe = P.eff || pr;
+  const unclosed = pack.unclosed || [];
+  const presets = DATA.sim_presets || [];
+  const taskWan = Number(pm.task || 0);
+  const task80 = taskWan * 0.8;
+
+  let exReal = 0, exEff = 0;
+  unclosed.forEach(u => {
+    if (SIM_EXCLUDED.has(u.id)) {
+      exEff += Number(u.ex_wan || 0);
+      if (u.in_real) exReal += Number(u.ex_wan || 0);
+    }
+  });
+  let addEx = 0, addInc = 0, addQty = 0;
+  presets.forEach((p, idx) => {
+    const q = Number(SIM_QTYS[idx] || 0);
+    if (q > 0) {
+      const inc = q * p.list_price / 10000;
+      addInc += inc;
+      addEx += inc / (1 + p.tax / 100);
+      addQty += q;
+    }
+  });
+  const cp = Number(SIM_CUSTOM.price || 0), cq = Number(SIM_CUSTOM.qty || 0), ct = Number(SIM_CUSTOM.tax || 9);
+  if (cp > 0 && cq > 0) {
+    const inc = cp * cq / 10000;
+    addInc += inc; addEx += inc / (1 + ct / 100); addQty += cq;
+  }
+
+  const simReal = Math.max(0, Number(pr.amt || 0) - exReal + addEx);
+  const simEff = Math.max(0, Number(pe.amt || 0) - exEff + addEx);
+  const simRealRate = taskWan > 0 ? simReal / taskWan * 100 : 0;
+  const simEffRate = taskWan > 0 ? simEff / taskWan * 100 : 0;
+  const gap80 = task80 - simEff;
+  const gap100 = taskWan - simEff;
+  const g80Txt = gap80 <= 0
+    ? `<span style="color:#15803d;font-weight:700;">已超 80% 线 ${Math.abs(gap80).toFixed(2)}万 ✅</span>`
+    : `<span style="color:#b91c1c;font-weight:700;">距 80% 差 ${gap80.toFixed(2)}万不含税（含税约 ${(gap80*1.09).toFixed(2)}万[9%] / ${(gap80*1.13).toFixed(2)}万[13%]）</span>`;
+  const g100Txt = gap100 <= 0
+    ? `<span style="color:#15803d;font-weight:700;">已达 100% ✅</span>`
+    : `距 100% 差 <b>${gap100.toFixed(2)}万</b>不含税（含税约 ${(gap100*1.0956).toFixed(2)}万）`;
+
+  el.innerHTML = `
+    <div><b>模拟结果</b>：剔除 <b style="color:#dc2626;">-${exEff.toFixed(2)}万</b> ｜ 补单 <b style="color:#15803d;">+${addEx.toFixed(2)}万</b>（${addQty}件 / 含税 ${addInc.toFixed(2)}万）</div>
+    <div>模拟有效达成：<b style="font-size:15px;color:#1d4ed8;">${simEff.toFixed(2)}万（${simEffRate.toFixed(2)}%）</b> ｜ 模拟实际达成：<b>${simReal.toFixed(2)}万（${simRealRate.toFixed(2)}%）</b></div>
+    <div>${g80Txt} ｜ ${g100Txt}</div>
+  `;
 }
 
 function renderStores() {
@@ -409,7 +622,7 @@ function renderStores() {
         <span class="pill">${s.staff || '待定'}</span>
       </div>
       <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">编码：${s.code || '-'}</div>
-      <div>${(s.tags||[]).map(t=>`<span class="badge ${t==='陈列未签'||t==='三项不合格'?'b-red':'b-amber'}">${t}</span>`).join('')}</div>
+      <div>${(s.tags||[]).map(t=>`<span class="badge ${t==='准入风险'||t==='陈列未签'||t==='三项不合格'?'b-red':'b-amber'}">${t}</span>`).join('')}</div>
       <div style="font-size:12px;color:#334155;margin-top:6px;line-height:1.45;">${(s.details||[]).join('<br>')}</div>
     </div>
   `).join('') : '<div class="card" style="color:var(--muted)">没有匹配的异常门店</div>';
@@ -418,13 +631,18 @@ function renderStores() {
 function renderSkus() {
   const q = (document.getElementById('skuBox')?.value || '').trim().toLowerCase();
   const skus = ((DATA.sku_psi && DATA.sku_psi.skus) || []).filter(r => {
-    if (SKU_FILTER !== '全部' && !r.status.includes(SKU_FILTER)) return false;
+    if (SKU_FILTER === '云商虚高') { if (r.dual_tag !== '云商虚高') return false; }
+    else if (SKU_FILTER === '逼近底线') { if (r.dual_tag !== '逼近底线') return false; }
+    else if (SKU_FILTER !== '全部' && !r.status.includes(SKU_FILTER)) return false;
     if (!q) return true;
     return (r.name + ' ' + r.code).toLowerCase().includes(q);
   });
   document.getElementById('topStk').innerHTML = skus.map(r => {
     const cls = r.status.includes('急需补货') || r.status.includes('效期') ? 'b-red' : (r.status.includes('偏高') ? 'b-amber' : 'b-green');
-    return `<tr><td><b>${r.name}</b><div style="font-size:11px;color:var(--muted)">${r.code}</div></td><td><b>${r.ti}</b></td><td>${r.recent_order_ti}</td><td>${r.est_daily_ti}</td><td>${r.dos ?? '-'}</td><td><span class="badge ${cls}">${r.status}</span></td></tr>`;
+    const diff = Number(r.diff_ti || 0);
+    const diffHtml = diff >= 20 ? `<b style="color:#d97706;">+${diff}</b>` : (diff < 0 ? `<span style="color:#64748b;">${diff}</span>` : `${diff}`);
+    const dualBadge = r.dual_tag === '云商虚高' ? '<span class="badge b-amber" style="margin-left:4px;">虚高</span>' : (r.dual_tag === '逼近底线' ? '<span class="badge b-red" style="margin-left:4px;">逼近底线</span>' : '');
+    return `<tr><td><b>${r.name}</b><div style="font-size:11px;color:var(--muted)">${r.code} · 底线≥${r.floor_ti??10}提</div></td><td><b>${r.ti}</b></td><td>${r.dms_ti??0}</td><td>${diffHtml}</td><td><b>${r.max_out_ti??0}</b></td><td>${r.dos ?? '-'}</td><td><span class="badge ${cls}">${r.status}</span>${dualBadge}</td></tr>`;
   }).join('');
 }
 
