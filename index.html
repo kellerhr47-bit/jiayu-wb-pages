@@ -378,7 +378,7 @@ function renderAll() {
   const kpis = [
     { l:'12月实际达成', dt:perfDt, v:(DATA.perf&&DATA.perf.real)?`${DATA.perf.real.amt.toFixed(2)}万 (${DATA.perf.real.rate.toFixed(1)}%)`:'-', h:(DATA.perf&&DATA.perf.eff)?`有效 ${DATA.perf.eff.amt.toFixed(2)}万 (${DATA.perf.eff.rate.toFixed(1)}%)`:'' },
     { l:'📦 云商出库达成', dt:(srTop.live_updated_at||'').slice(0,10) || '-', v:srTop.live_ys_wan ? `${Number(srTop.live_ys_wan).toFixed(2)}万 (${Number(srTop.live_ys_rate_pct).toFixed(1)}%)` : `${srTop.shipped_wan??42}万 (${srTop.rate_pct??49.6}%)`, h:srTop.live_hq_est_wan ? `折总部口径约 ${Number(srTop.live_hq_est_wan).toFixed(1)}万 (${Number(srTop.live_hq_est_rate_pct).toFixed(1)}%) · ${Number(srTop.live_ys_qty||0).toLocaleString()}提` : '含常配+日配(云商实出)' },
-    { l:'🏆 奖金包 & 周转', dt:(bt.updated_at||'').slice(0,10) || '-', v:tw.watch_days ? `${Number(tw.watch_days).toFixed(2)}天 · ${ib.payout_ratio_pct??50}%兑现` : '-', h:`目标13天/满分≤15天 · 加权${ib.weighted_score??70}分` },
+    { l:'🏆 奖金包 & 周转', dt:tw.official_date || (bt.updated_at||'').slice(0,10) || '-', v:tw.official_days ? `${Number(tw.official_days).toFixed(1)}天(早报) · ${ib.payout_ratio_pct??50}%兑现` : (tw.watch_days ? `${Number(tw.watch_days).toFixed(1)}天 · ${ib.payout_ratio_pct??50}%兑现` : '-'), h:`早报需出${Number(tw.official_ref_out_14||0)>=0?'+':''}${Number(tw.official_ref_out_14||0).toFixed(1)}t｜今晚推演${Number(tw.proj_cum_days||tw.watch_days||0).toFixed(2)}天(守15需${Number(tw.need_add_cp_out_ton_15||0).toFixed(2)}t)` },
     { l:'今日云商下单', dt:ordDt, v:to.total_ti ? `${to.total_ti}提 / ${(to.total_amt_yuan/10000).toFixed(2)}万` : '暂无下单', h:to.total_ton ? `${to.total_ton}吨 · ${to.items?.length||0}个品项` : (to.file || '-') },
     { l:'舟谱真实库存', dt:zpDt, v:ps.zhoupu_real_ti || '-', h:`缺${sp.urgent_count??0}品(<7天) · 高${sp.overstock_count??0}品(>30天)` },
     { l:'金典效期(30天内)', dt:expDt, v:ps.dms_expiry_ratio || '-', h:`30天+记录：${sp.expiry_risk_count??0}品` },
@@ -488,61 +488,72 @@ function renderBonusPanel() {
   const sr = bt.shipment_redline || {};
   const hist = bt.history || [];
 
-  const wDays = Number(tw.watch_days || 0);
+  const offDays = Number(tw.official_days || tw.watch_days || 0);
+  const projDays = Number(tw.proj_cum_days || tw.watch_days || offDays);
+  const noTrDays = Number(tw.eod_no_transit_days || projDays);
+  const offRef14 = Number(tw.official_ref_out_14 ?? 0);
+  const trTon = Number(tw.transit_cp_ton || 0);
+  const trTi = Number(tw.transit_cp_ti || 0);
+  const totTodayTon = Number(tw.total_today_cp_ton || (Number(tw.dms_cp_ton||0) + trTon));
   const tDays = Number(bt.target_days || 13);
+  const refDays = Number(bt.ref_line_days || 14);
   const limDays = Number(bt.full_score_limit || 15);
   const gaugeMax = 18;
-  const curPct = Math.min(100, Math.max(0, (wDays / gaugeMax) * 100)).toFixed(1);
+  const curPct = Math.min(100, Math.max(0, (projDays / gaugeMax) * 100)).toFixed(1);
+  const offPct = Math.min(100, Math.max(0, (offDays / gaugeMax) * 100)).toFixed(1);
   const t13Pct = ((tDays / gaugeMax) * 100).toFixed(1);
+  const t14Pct = ((refDays / gaugeMax) * 100).toFixed(1);
   const t15Pct = ((limDays / gaugeMax) * 100).toFixed(1);
   const t16Pct = ((16 / gaugeMax) * 100).toFixed(1);
   const barColor = tw.level === 'danger' ? '#dc2626' : (tw.level === 'warn' ? '#d97706' : '#16a34a');
   const lvlBadge = tw.level === 'danger' ? 'b-red' : (tw.level === 'warn' ? 'b-amber' : 'b-green');
 
-  // 1) 周转天数 13天盯防仪（常配吨数口径，不含日配）
+  // 1) 周转天数 13天盯防仪（严格按每日早报《重点品类库存周转天数（剔除伊刻）》公式对齐）
   const turnHtml = `
     <div class="card" style="border-left:4px solid ${barColor};">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <b style="font-size:14px;">⏱️ 常配周转天数 13 天盯防仪（仅常配吨数·不含日配｜09:30 / 15:00 / 19:30 巡检）</b>
+        <b style="font-size:14px;">⏱️ 重点品类常配周转盯防仪（剔除伊刻 &amp; 日配｜早报公式校准｜09:30 / 15:00 / 19:30 巡检）</b>
         <span class="badge ${lvlBadge}">${tw.level_label || '-'}</span>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-bottom:10px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:10px;">
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
-          <div style="font-size:11px;color:var(--muted);">推演常配周转天数</div>
-          <div style="font-size:20px;font-weight:800;color:${barColor};">${wDays.toFixed(2)} 天</div>
-          <div style="font-size:11px;color:var(--muted);">官方(${tw.official_date||'-'}) ${Number(tw.official_days||0).toFixed(2)}天（${tw.official_cum_stock_ton??191.3}÷${tw.official_cum_out_ton??13.5}吨）</div>
+          <div style="font-size:11px;color:var(--muted);">官方早报周转（截至 ${tw.official_date||'-'}）</div>
+          <div style="font-size:20px;font-weight:800;color:#16a34a;">${offDays.toFixed(1)} 天</div>
+          <div style="font-size:11px;color:var(--muted);">累计在库 ${tw.official_cum_stock_ton??220.3} ÷ 出库 ${tw.official_cum_out_ton??15.4}吨｜表内需出 <b style="color:${offRef14<0?'#dc2626':'#16a34a'};">${offRef14>=0?'+':''}${offRef14.toFixed(1)}吨</b></div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
-          <div style="font-size:11px;color:var(--muted);">云商常配在库（不含日配）</div>
-          <div style="font-size:20px;font-weight:800;color:var(--brand);">${Number(tw.dms_cp_ton||0).toFixed(2)} 吨</div>
-          <div style="font-size:11px;color:var(--muted);">${Number(tw.dms_cp_ti||0).toLocaleString()} 提｜已剔除日配 ${Number(tw.dms_rp_ton||0).toFixed(2)} 吨</div>
+          <div style="font-size:11px;color:var(--muted);">今晚24:00锁账推演（含在途）</div>
+          <div style="font-size:20px;font-weight:800;color:${barColor};">${projDays.toFixed(2)} 天</div>
+          <div style="font-size:11px;color:var(--muted);">${Number(tw.proj_cum_stock_ton||0).toFixed(2)} ÷ ${Number(tw.proj_cum_out_ton||0).toFixed(2)}吨（不含未签收在途 ${noTrDays.toFixed(2)}天）</div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
-          <div style="font-size:11px;color:var(--muted);">守15天满分线 / 压回13天</div>
-          <div style="font-size:18px;font-weight:800;color:var(--indigo);">守15需 ${Number(tw.need_add_cp_out_ton_15||0).toFixed(2)} 吨</div>
-          <div style="font-size:11px;color:var(--muted);">压回13天需出常配 <b>${Number(tw.need_add_cp_out_ton_13||0).toFixed(2)} 吨</b>（约${Number(tw.need_add_cp_out_ti_13||0).toLocaleString()}提）</div>
+          <div style="font-size:11px;color:var(--muted);">今日常配总吨位（现库+在途）</div>
+          <div style="font-size:20px;font-weight:800;color:var(--brand);">${totTodayTon.toFixed(2)} 吨</div>
+          <div style="font-size:11px;color:var(--muted);">云商现库 ${Number(tw.dms_cp_ton||0).toFixed(2)}t(${Number(tw.dms_cp_ti||0).toLocaleString()}提) + 在途 ${trTon.toFixed(2)}t(${trTi.toFixed(0)}提)</div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;">
-          <div style="font-size:11px;color:var(--muted);">稳在13天日均常配出库</div>
-          <div style="font-size:20px;font-weight:800;color:${(limDays-wDays)>1?'#16a34a':'#dc2626'};">≥${Number(tw.req_daily_cp_ton_13||0).toFixed(2)} 吨/天</div>
-          <div style="font-size:11px;color:var(--muted);">约 ${Number(tw.req_daily_cp_ti_13||0).toLocaleString()} 提/天（当前日均常配约 ${Number(tw.daily_cp_out_ton||0).toFixed(2)}吨）</div>
+          <div style="font-size:11px;color:var(--muted);">今日压降需出常配（双向公式）</div>
+          <div style="font-size:18px;font-weight:800;color:var(--indigo);">守15天需 ${Number(tw.need_add_cp_out_ton_15||0).toFixed(2)} 吨</div>
+          <div style="font-size:11px;color:var(--muted);">达早报14天需 <b>${Number(tw.need_add_cp_out_ton_14||0).toFixed(2)}t</b>｜回13天需 <b>${Number(tw.need_add_cp_out_ton_13||0).toFixed(2)}t</b></div>
         </div>
       </div>
       <div style="margin:8px 0 6px;">
         <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:4px;">
-          <span>0天</span><span style="color:#16a34a;font-weight:700;">🎯 13天目标线</span><span style="color:#d97706;font-weight:700;">⚠️ 15天满分红线</span><span style="color:#dc2626;font-weight:700;">16天(0分)</span>
+          <span>0天</span><span style="color:#16a34a;font-weight:700;">🎯 13天目标</span><span style="color:#2563eb;font-weight:700;">📋 14天早报参考</span><span style="color:#d97706;font-weight:700;">⚠️ 15天满分线</span><span style="color:#dc2626;font-weight:700;">16天表头红线</span>
         </div>
         <div style="position:relative;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-          <div style="position:absolute;left:0;top:0;bottom:0;width:${curPct}%;background:${barColor};border-radius:999px;"></div>
+          <div style="position:absolute;left:0;top:0;bottom:0;width:${curPct}%;background:${barColor};border-radius:999px;opacity:0.85;"></div>
+          <div title="早报当前周转 ${offDays.toFixed(1)}天" style="position:absolute;left:${offPct}%;top:0;bottom:0;width:3px;background:#15803d;"></div>
           <div title="13天目标线" style="position:absolute;left:${t13Pct}%;top:0;bottom:0;width:2px;background:#16a34a;"></div>
+          <div title="14天早报参考线" style="position:absolute;left:${t14Pct}%;top:0;bottom:0;width:2px;background:#2563eb;"></div>
           <div title="15天满分红线" style="position:absolute;left:${t15Pct}%;top:0;bottom:0;width:2px;background:#dc2626;"></div>
-          <div title="16天0分线" style="position:absolute;left:${t16Pct}%;top:0;bottom:0;width:2px;background:#7f1d1d;"></div>
+          <div title="16天表头红线" style="position:absolute;left:${t16Pct}%;top:0;bottom:0;width:2px;background:#7f1d1d;"></div>
         </div>
       </div>
       <div style="font-size:12px;background:var(--brand-soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;line-height:1.55;">
         <b>💡 操盘建议：</b>${tw.advice || '-'}
       </div>
-      ${hist.length ? `<details style="margin-top:8px;"><summary style="font-size:12px;color:var(--brand);cursor:pointer;font-weight:600;">展开查看近 ${hist.length} 次常配周转定时盯防记录</summary><div class="tbl-wrap" style="margin-top:6px;margin-bottom:0;"><table style="min-width:480px;"><thead><tr><th>巡检时间</th><th>云商常配(吨)</th><th>云商常配(提)</th><th>日均常配出(吨)</th><th>推演周转</th><th>官方基线</th><th>回13天需出(吨)</th></tr></thead><tbody>${hist.slice(0,12).map(h=>`<tr><td>${h.check_time}</td><td><b>${Number(h.dms_cp_ton||0).toFixed(2)}</b></td><td>${Number(h.dms_cp_ti||0).toFixed(0)}</td><td>${Number(h.daily_cp_out_ton||0).toFixed(2)}</td><td><b>${Number(h.proj_days||0).toFixed(2)}天</b></td><td>${Number(h.official_days||0).toFixed(2)}天</td><td>${Number(h.need_cp_ton_13||0).toFixed(2)}吨</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      ${hist.length ? `<details style="margin-top:8px;"><summary style="font-size:12px;color:var(--brand);cursor:pointer;font-weight:600;">展开查看近 ${hist.length} 次常配周转定时盯防记录</summary><div class="tbl-wrap" style="margin-top:6px;margin-bottom:0;"><table style="min-width:480px;"><thead><tr><th>巡检时间</th><th>常配总吨(含在途)</th><th>云商常配(提)</th><th>今日云商已出(吨)</th><th>今晚锁账推演</th><th>官方早报</th><th>回13天需出(吨)</th></tr></thead><tbody>${hist.slice(0,12).map(h=>`<tr><td>${h.check_time}</td><td><b>${Number(h.dms_cp_ton||0).toFixed(2)}</b></td><td>${Number(h.dms_cp_ti||0).toFixed(0)}</td><td>${Number(h.daily_cp_out_ton||0).toFixed(2)}</td><td><b>${Number(h.proj_days||0).toFixed(2)}天</b></td><td>${Number(h.official_days||0).toFixed(1)}天</td><td>${Number(h.need_cp_ton_13||0).toFixed(2)}吨</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     </div>`;
 
   // 2) 市场基础三项奖金包进度
