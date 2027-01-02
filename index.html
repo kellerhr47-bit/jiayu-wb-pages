@@ -655,38 +655,81 @@ function renderBonusPanel() {
   box.innerHTML = turnHtml + sxHtml + invHtml + shipHtml;
 }
 
+const STAR27_LS_KEY = 'jiayu_star27_ov_v2';
 function getStar27Override() {
-  try { return JSON.parse(localStorage.getItem('jiayu_star27_ov_v1') || '{}'); } catch (e) { return {}; }
+  try { return JSON.parse(localStorage.getItem(STAR27_LS_KEY) || '{}'); } catch (e) { return {}; }
 }
 function saveStar27Override(k, val) {
   const ov = getStar27Override();
   ov[k] = Number(val);
-  try { localStorage.setItem('jiayu_star27_ov_v1', JSON.stringify(ov)); } catch (e) {}
+  try { localStorage.setItem(STAR27_LS_KEY, JSON.stringify(ov)); } catch (e) {}
   renderStar27Panel();
+}
+function applyStar27Preset(mode) {
+  if (mode === 'reset') {
+    try { localStorage.removeItem(STAR27_LS_KEY); } catch (e) {}
+  } else if (mode === 'target4') {
+    try { localStorage.setItem(STAR27_LS_KEY, JSON.stringify({ newPct: 10.2, oppPct: 12.2, wumaPct: 96.0, freshFee: 2.25, tierPts: 2 })); } catch (e) {}
+  } else if (mode === 'max') {
+    try { localStorage.setItem(STAR27_LS_KEY, JSON.stringify({ newPct: 10.5, oppPct: 15.0, wumaPct: 99.0, freshFee: 2.20, tierPts: 3 })); } catch (e) {}
+  }
+  renderStar27Panel();
+}
+function scoreNewStep(pct) {
+  const p = Math.round(Number(pct || 0) * 100) / 100;
+  if (p >= 10.0) return 20;
+  return Math.max(0, 20 - Math.ceil(Math.round((10.0 - p) * 100) / 50));
+}
+function scoreOppStep(pct) {
+  const p = Math.round(Number(pct || 0) * 100) / 100;
+  if (p >= 15.0) return 10;
+  return Math.max(0, 10 - Math.ceil(Math.round((15.0 - p) * 100) / 100));
+}
+function scoreFreshStep(fee) {
+  const f = Math.round(Number(fee || 0) * 100) / 100;
+  if (f <= 2.30) return 10;
+  return Math.max(0, 10 - Math.ceil(Math.round((f - 2.30) * 100) / 30));
 }
 function renderStar27Panel() {
   const box = document.getElementById('star27Wrap');
   if (!box) return;
   const st = DATA.star_2027 || {};
   const dims = st.dimensions || [];
+  const defs = st.defaults || {};
   const ov = getStar27Override();
-  const wumaPct = ov.wumaPct !== undefined ? ov.wumaPct : 85;
-  const freshFee = ov.freshFee !== undefined ? ov.freshFee : 2.3;
-  const tierPts = ov.tierPts !== undefined ? ov.tierPts : Number(st.bonus_tier_pts || 2);
+  const defNew = defs.new_pct !== undefined ? Number(defs.new_pct) : 9.10;
+  const defOpp = defs.opp_pct !== undefined ? Number(defs.opp_pct) : 2.08;
+  const defWuma = defs.wuma_pct !== undefined ? Number(defs.wuma_pct) : 94.85;
+  const defFresh = defs.fresh_fee_pct !== undefined ? Number(defs.fresh_fee_pct) : 2.52;
+  const defTier = defs.tier_pts !== undefined ? Number(defs.tier_pts) : Number(st.bonus_tier_pts || 2);
+
+  const newPct = ov.newPct !== undefined ? ov.newPct : defNew;
+  const oppPct = ov.oppPct !== undefined ? ov.oppPct : defOpp;
+  const wumaPct = ov.wumaPct !== undefined ? ov.wumaPct : defWuma;
+  const freshFee = ov.freshFee !== undefined ? ov.freshFee : defFresh;
+  const tierPts = ov.tierPts !== undefined ? ov.tierPts : defTier;
 
   let total = tierPts;
   const rowsHtml = dims.map(d => {
     let sc = Number(d.score || 0);
     let curTxt = d.current;
     let tone = d.status === 'ok' ? 'b-green' : (d.status === 'danger' ? 'b-red' : 'b-amber');
-    if (d.key === 'wuma') {
+    if (d.key === 'new_sku') {
+      sc = scoreNewStep(newPct);
+      if (ov.newPct !== undefined) curTxt = `${newPct.toFixed(2)}%（推演｜实绩${defNew.toFixed(2)}%）`;
+      tone = sc >= 20 ? 'b-green' : (sc >= 18 ? 'b-amber' : 'b-red');
+    } else if (d.key === 'opp_sku') {
+      sc = scoreOppStep(oppPct);
+      if (ov.oppPct !== undefined) curTxt = `${oppPct.toFixed(2)}%（推演｜实绩${defOpp.toFixed(2)}%）`;
+      tone = sc >= 10 ? 'b-green' : (sc >= 6 ? 'b-amber' : 'b-red');
+    } else if (d.key === 'wuma') {
       sc = Math.min(5, Math.max(0, +(5 * wumaPct / 100).toFixed(2)));
-      curTxt = `${wumaPct}%（可调）`;
-      tone = wumaPct >= 95 ? 'b-green' : (wumaPct >= 80 ? 'b-amber' : 'b-red');
+      curTxt = `${wumaPct.toFixed(2)}%${ov.wumaPct !== undefined ? '（推演）' : '（10月实绩）'}`;
+      tone = wumaPct >= 95 ? 'b-green' : (wumaPct >= 85 ? 'b-amber' : 'b-red');
     } else if (d.key === 'fresh_fee') {
-      sc = freshFee <= 2.3 ? 10 : Math.max(0, +(10 - (freshFee - 2.3) / 0.3).toFixed(2));
-      curTxt = `${freshFee}%（可调）`;
-      tone = freshFee <= 2.3 ? 'b-green' : (freshFee <= 2.9 ? 'b-amber' : 'b-red');
+      sc = scoreFreshStep(freshFee);
+      curTxt = `${freshFee.toFixed(2)}%${ov.freshFee !== undefined ? '（推演）' : '（26Q3实绩）'}`;
+      tone = sc >= 10 ? 'b-green' : (sc >= 9 ? 'b-amber' : 'b-red');
     }
     total += sc;
     return `<tr>
@@ -702,52 +745,68 @@ function renderStar27Panel() {
   const ben = st.benefits_4star || {};
   const mb = st.market_base_2027 || {};
   const vetos = st.veto_redlines || [];
+  const scens = st.scenarios || [];
+
+  const scenHtml = scens.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:10px;font-size:12px;">
+    ${scens.map((s, idx) => `<div style="background:var(--surface-2);border:1px solid ${idx===1?'#16a34a':'var(--line)'};border-radius:8px;padding:8px 10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;"><b>${s.name}</b><span class="badge ${s.total>=88?'b-green':'b-amber'}">${Number(s.total).toFixed(2)} 分</span></div>
+      <div style="color:var(--muted);font-size:11px;margin-top:4px;line-height:1.45;">${s.note}</div>
+    </div>`).join('')}
+  </div>` : '';
 
   box.innerHTML = `
     <div class="card" style="border-left:4px solid #f59e0b;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-        <b style="font-size:14px;">⭐ 2027 上半年冲刺「四星级」实时仪表盘（返利 ${ben.rebate_coef||1.08} · 陈列 ${ben.display_share_pct||90}% · 保额 ${ben.warehouse_ins_wan||200}万）</b>
-        <span class="badge ${gap<=0?'b-green':'b-amber'}">当前模拟 ${total} 分｜距四星线(${st.target_score_line||88}分) ${gap<=0?'已达标':'差 '+gap+' 分'}</span>
+        <b style="font-size:14px;">⭐ 2027 上半年冲刺「四星级」V2.0 阶梯精确测算仪（返利 ${ben.rebate_coef||1.08} · 陈列 ${ben.display_share_pct||90}% · 保额 ${ben.warehouse_ins_wan||200}万）</b>
+        <span class="badge ${gap<=0?'b-green':'b-amber'}">当前测算 ${total.toFixed(2)} 分｜距四星安全线(${st.target_score_line||88}分) ${gap<=0?'已达标 ✅':'差 '+gap.toFixed(2)+' 分'}</span>
       </div>
-      <div style="font-size:12px;background:var(--red-soft);border:1px solid var(--red-border);border-radius:8px;padding:7px 10px;margin-bottom:10px;color:#991b1b;">
-        <b>🚨 参评前提硬门槛：</b>${st.gate_prerequisite || '2027上半年累计销量目标达成率 ≥ 100%'}
+      <div style="font-size:12px;background:var(--red-soft);border:1px solid var(--red-border);border-radius:8px;padding:7px 10px;margin-bottom:8px;color:#991b1b;line-height:1.5;">
+        <b>🚨 参评门槛与后置归零机制：</b>${st.gate_prerequisite || '2027上半年累计销量目标达成率 ≥ 100%'}<br>
+        <b>⏳ 权益兑现时间窗：</b>① 返利按<b>(上半年+下半年系数)÷2</b>全年兑现；② 陈列90%自评定<b>次月起兑现6个月</b>；③ 仓库保额200万<b>6月30日(含)前办保单按上半年结果、7月1日起按下半年结果（全年仅1次）</b>。
       </div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;">
-        <b>🛠️ 财务/中台校准项：</b>
-        <label>物码签收率(%) <input type="number" step="1" min="0" max="100" value="${wumaPct}" onchange="saveStar27Override('wumaPct',this.value)" style="width:58px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
-        <label>新鲜度费率(%) <input type="number" step="0.1" min="0" max="10" value="${freshFee}" onchange="saveStar27Override('freshFee',this.value)" style="width:58px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
-        <label>转型进阶加分 <select onchange="saveStar27Override('tierPts',this.value)" style="padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);">
+      ${scenHtml}
+      <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;">
+        <b>🛠️ 阶梯推演沙盘：</b>
+        <label>新品(%) <input type="number" step="0.1" min="0" max="50" value="${newPct}" onchange="saveStar27Override('newPct',this.value)" style="width:56px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
+        <label>机会品(%) <input type="number" step="0.5" min="0" max="50" value="${oppPct}" onchange="saveStar27Override('oppPct',this.value)" style="width:56px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
+        <label>物码签收(%) <input type="number" step="0.5" min="0" max="100" value="${wumaPct}" onchange="saveStar27Override('wumaPct',this.value)" style="width:58px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
+        <label>新鲜度费率(%) <input type="number" step="0.05" min="0" max="10" value="${freshFee}" onchange="saveStar27Override('freshFee',this.value)" style="width:58px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);"></label>
+        <label>转型进阶 <select onchange="saveStar27Override('tierPts',this.value)" style="padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink);">
           <option value="0" ${tierPts===0?'selected':''}>0分(未进阶)</option>
           <option value="1" ${tierPts===1?'selected':''}>+1分(一阶)</option>
           <option value="2" ${tierPts===2?'selected':''}>+2分(二阶)</option>
           <option value="3" ${tierPts===3?'selected':''}>+3分(三阶)</option>
         </select></label>
+        <button class="chip" onclick="applyStar27Preset('target4')" style="padding:3px 8px;font-size:11px;">一键套用89.3分达标线</button>
+        <button class="chip" onclick="applyStar27Preset('max')" style="padding:3px 8px;font-size:11px;">一键套用93.5分拉满线</button>
+        <button class="chip" onclick="applyStar27Preset('reset')" style="padding:3px 8px;font-size:11px;">还原实绩基线</button>
       </div>
       <div class="tbl-wrap" style="margin-bottom:0;">
         <table>
-          <thead><tr><th>模块</th><th>考核项</th><th>模拟得分</th><th>嘉钰现状</th><th>2027 满分标准</th></tr></thead>
+          <thead><tr><th>模块</th><th>考核项</th><th>V2.0阶梯得分</th><th>嘉钰现状 / 推演值</th><th>2027 F018V2.0 正式计分标准</th></tr></thead>
           <tbody>${rowsHtml}
-            <tr><td><span class="pill">附加分</span></td><td><b>新鲜度转型进阶</b></td><td><span class="badge b-blue">+${tierPts} / 3</span></td><td>已选 +${tierPts} 分</td><td style="font-size:11px;color:var(--muted);">三阶+3 / 二阶+2 / 一阶+1</td></tr>
+            <tr><td><span class="pill">附加分</span></td><td><b>新鲜度转型进阶</b></td><td><span class="badge b-blue">+${tierPts} / 3</span></td><td>已选 +${tierPts} 分</td><td style="font-size:11px;color:var(--muted);">${st.bonus_tier_rule || '三阶+3 / 二阶+2 / 一阶+1（一二级经销商至少二阶方可加分）'}</td></tr>
           </tbody>
         </table>
       </div>
     </div>
     <div class="card" style="border-left:4px solid var(--brand);">
-      <b style="font-size:14px;display:block;margin-bottom:8px;">📋 2027 市场基础建设 2.0 新规 &amp; 防虚假审核红线</b>
+      <b style="font-size:14px;display:block;margin-bottom:8px;">📋 2027 市场基础建设 2.0 新规（F026V2.0）&amp; 防虚假四档双线问责</b>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;font-size:12px;">
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;">
-          <b>1. 传统渠道拆单（作业清单40%）</b>
+          <b>1. 传统4类拆单（作业清单40% / 评星10分）</b>
           <div style="color:var(--muted);margin-top:4px;line-height:1.5;">${mb.chaidan_rule||'-'}</div>
           <div style="color:#16a34a;font-weight:700;margin-top:4px;">💰 ${mb.chaidan_incentive_note||'-'}</div>
         </div>
         <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;">
-          <b>2. 传统渠道分销（作业清单60%）</b>
+          <b>2. 传统+现代全渠道分销（作业清单60% / 评星20分）</b>
           <div style="color:var(--muted);margin-top:4px;line-height:1.5;">${mb.fenxiao_rule||'-'}</div>
+          ${mb.modern_fenxiao_rule ? `<div style="color:#b45309;font-weight:600;margin-top:4px;line-height:1.45;">🏪 ${mb.modern_fenxiao_rule}</div>` : ''}
           <div style="color:var(--brand);font-weight:700;margin-top:4px;">🍎 ${mb.high_potential_rule||'-'}</div>
         </div>
       </div>
       <div style="margin-top:8px;background:var(--red-soft);border:1px solid var(--red-border);border-radius:8px;padding:8px 10px;font-size:12px;color:#991b1b;line-height:1.55;">
-        <b>⚠️ 2027 防虚假审核高压线：</b>${mb.anti_fake_redline||'-'}
+        <b>⚠️ 2027 防虚假审核四档高压线：</b>${mb.anti_fake_redline||'-'}
       </div>
     </div>
     <div class="card" style="border-left:4px solid #dc2626;">
